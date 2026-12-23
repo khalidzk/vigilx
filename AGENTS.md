@@ -123,7 +123,7 @@ vigilx/
 
 - 按 `docs/ai-dev-workflow.md` 流水线：spec → ADR → plan → 批准 → 执行 → 评审 → 验证 → 提交。
 - 没有批准的计划不写代码；评审用独立上下文；宣称完成前跑门禁命令并贴结果。
-- 没有稳定 PRD requirement ID 的代码任务不允许进入执行；内部 PR 必须提供 PRD → spec → plan → test → code → verification 追溯表（外部贡献者按 `docs/contributors.md` 走「先查伤害」清单）；提交体记录怎么验证、哪个测试没有它会红。
+- 功能开发（feat）没有稳定 PRD requirement ID 不允许进入执行，feat PR 正文必须写明 PRD/NFR ID；fix / ci / docs / chore / refactor 等不要求 PRD（bug 的追溯对象是缺陷与"没有它会红的测试"）；外部贡献者按 `docs/contributors.md` 走「先查伤害」清单；提交体记录怎么验证。
 - 授权短语："可以，执行吧" = 开始执行；"提交吧" = commit；push 需单独指令。
 
 ## 安全与边界
