@@ -42,3 +42,7 @@ wdio = ["dep:tauri-plugin-wdio", "dep:tauri-plugin-wdio-webdriver"]
 
 [dependencies.vigilx-core]
 path = "crates/vigilx-core"
+
+[profile.release]
+# 剥离调试符号：Linux AppImage 实测未剥离时 81MB（超出 20MB 预算），剥离后回到正常量级
+strip = "symbols"

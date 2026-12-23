@@ -94,3 +94,8 @@ Seen 1× (2026-12-23)。
 - 改保护配置前先确认匹配规则，不凭假设改两次。证据：ruleset 必需检查先试 `integration_id` 绑定仍 BLOCKED，再改为精确 check run 名才 CLEAN。
 - 脚本 import 即执行 main 会炸测试：`check-security-review.mjs` 无 CLI 守卫；同类待包：`check-env` / `check-plugin` / `check-skills-lock` / `check-updater-config`。
 - 工具纪律（代理自查）：apply_patch 连续失败多次（同文件 Delete+Add、hunk 倒序、md 尾随空格、上下文含被掩码字符）；PowerShell 语法错多次；凡失败先看精确字节再重试。
+
+## 15. 体积门禁 report-only ≠ enforce；发布二进制必须 strip
+
+CI 的 bundle job 只出报告（无 `--enforce`）时，超预算也绿灯——拦截被推迟到发版才发生。Linux AppImage 未剥离符号 81MB 超预算，`[profile.release] strip = "symbols"` 后回到正常量级。
+Seen 1× (2026-12-23)。

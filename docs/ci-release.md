@@ -48,6 +48,7 @@
 ## 4. 体积门禁
 
 - 脚本：`node scripts/ci/check-size.mjs --platform <linux|macos|windows|android> --budget-mb N --dir <bundle 目录> [--enforce]`；按扩展名找产物，写 `$GITHUB_STEP_SUMMARY`，`--enforce` 时超预算 exit 1。
+- CI 的 bundle job 与 Edge 都用 `--enforce`（2026-12-23：report-only 让 Linux AppImage 81MB 一路绿灯，到 Edge enforce 才拦）。根因与修复：`src-tauri/Cargo.toml` 增加 `[profile.release] strip = "symbols"`（未剥离符号的 Linux 二进制 81MB）。
 - 预算：桌面 20MB / APK 12MB（`docs/product-plan.md` §7.4）。
 - 超预算处理：先优化（删依赖、压缩资源、字体子集化），调预算必须改 spec + ADR，禁止悄悄放宽。
 
