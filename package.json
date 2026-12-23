@@ -50,7 +50,7 @@
     "@solidjs/vite-plugin": "3.0.1",
     "@tauri-apps/cli": "2.13.1",
     "@types/mocha": "10.0.10",
-    "@types/node": "22.15.30",
+    "@types/node": "26.6.12",
     "@wdio/globals": "10.2.0",
     "@wdio/tauri-plugin": "2.0.0",
     "@vitest/coverage-v8": "5.1.2",
