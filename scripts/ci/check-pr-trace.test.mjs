@@ -11,6 +11,12 @@ describe("validatePrTrace", () => {
     expect(validatePrTrace({ body: internalBody, association: "CONTRIBUTOR", labels: ["internal"] })).toMatchObject({ ok: true, audience: "internal" });
   });
 
+  it("accepts an internal PR that names a PRD id without a full table (table is recommended, not required)", () => {
+    const result = validatePrTrace({ body: "修复 PRD-M0-008 的 Edge 上传问题", association: "OWNER" });
+    expect(result.ok).toBe(true);
+    expect(result.reason).toContain("建议补追溯表");
+  });
+
   it("asks outside contributors for the harm checklist instead of a local PRD id", () => {
     expect(validatePrTrace({ body: harmBody, association: "NONE" })).toMatchObject({ ok: true, audience: "external" });
     expect(validatePrTrace({ body: internalBody, association: "FIRST_TIME_CONTRIBUTOR" })).toMatchObject({ ok: false, audience: "external" });

@@ -31,8 +31,12 @@ export function validatePrTrace({ body, association = "", labels = [] }) {
   if (isInternalPr({ association, labels: normalizedLabels })) {
     const hasId = /(?:PRD|NFR)-[A-Z0-9]+-\d{3}/.test(body);
     const hasTable = /^\s*\|\s*(?:PRD|NFR)-/m.test(body);
-    if (hasId && hasTable) return { ok: true, audience: "internal", reason: "" };
-    return { ok: false, audience: "internal", reason: "内部 PR 正文缺少 PRD/NFR ID 或追溯表行（| PRD-… | spec | plan | test | code | verification |）" };
+    // 红线只要求"关联到需求"：有 PRD/NFR ID 即通过；追溯表是推荐格式，缺了只提示不阻断
+    //（2026-12-23：表格行强制把修复类 PR 也拦了，维护者判定过于严格）
+    if (hasId) {
+      return { ok: true, audience: "internal", reason: hasTable ? "" : "（建议补追溯表：| PRD-… | spec | plan | test | code | verification |）" };
+    }
+    return { ok: false, audience: "internal", reason: "内部 PR 正文必须写明关联的 PRD/NFR ID（如 PRD-M0-008）；纯 CI / 文档修复可打 external 标签豁免" };
   }
   if (HARM_CHECK.test(body)) return { ok: true, audience: "external", reason: "" };
   return { ok: false, audience: "external", reason: "外部 PR 需勾选「先查伤害」清单（docs/contributors.md），说明不改 .github/、不加依赖 / 遥测 / 凭据访问 / 二进制" };
