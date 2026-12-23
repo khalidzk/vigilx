@@ -23,6 +23,10 @@ inputs:
   size-platform:
     description: Size gate platform (linux|macos|windows)
     required: true
+  size-enforce:
+    description: Fail the job when a bundle exceeds the budget (false = report only)
+    required: false
+    default: "true"
   artifact-name:
     description: actions/upload-artifact name
     required: true
@@ -90,7 +94,12 @@ runs:
         PLATFORM: ${{ inputs.size-platform }}
         DIR: ${{ inputs.bundle-dir }}
         BUDGET: ${{ inputs.size-budget-mb }}
-      run: node scripts/ci/check-size.mjs --platform "$PLATFORM" --budget-mb "$BUDGET" --dir "$DIR" --enforce
+        SIZE_ENFORCE: ${{ inputs.size-enforce }}
+      run: |
+        set -euo pipefail
+        args=""
+        if [ "$SIZE_ENFORCE" = "true" ]; then args="--enforce"; fi
+        node scripts/ci/check-size.mjs --platform "$PLATFORM" --budget-mb "$BUDGET" --dir "$DIR" $args
     - name: Upload artifact
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:

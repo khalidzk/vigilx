@@ -89,8 +89,15 @@ Seen 1× (2026-12-23)。
 ## 14. 首次 CI 的过程教训（2026-12-23，全部真实发生）
 
 - 同一失败不出现第二次：触及敏感路径（`.github/`、`**/ssh`、`src/lib/ipc`、capabilities）的 PR，开 PR 时就打 `security-reviewed`（PR #1 与 #7 重复失败同一门禁）。→ 已机械化：`node scripts/dev/pr-preflight.mjs` 本地秒级跑标题 / 追溯 / 敏感标签。
+- 修正（同日第三次失败后）：`pr-preflight` 自己也坏了两次（拆 core 后 CLI 壳缺 import；只跑单测没跑命令），且**开了 PR 仍然没跑它**——记录 ≠ 生效，教训必须有执行点。→ PR 创建收口为 `scripts/dev/pr-create.mjs`（gh pr create 后立刻内嵌跑同一套预检；敏感路径需显式 `--security-reviewed`）。
 - 上线新 action 前读它的 README 必填项；首次 CI 前逐 job 本地干跑。证据：6 处 `rust-toolchain` 缺 `toolchain` 输入、`cargo-deny-action` 不支持 `working-directory`、gitleaks 缺只读 token、gitleaks 摘要 emoji 触发 runner 崩溃——四个 job 同轮失败。
 - 门禁设计要过三类样本：内部 PR / 外部 PR / 机器人 PR（Dependabot）。证据：标题门禁让 5 个 Dependabot PR 全红。
 - 改保护配置前先确认匹配规则，不凭假设改两次。证据：ruleset 必需检查先试 `integration_id` 绑定仍 BLOCKED，再改为精确 check run 名才 CLEAN。
 - 脚本 import 即执行 main 会炸测试：`check-security-review.mjs` 无 CLI 守卫；同类待包：`check-env` / `check-plugin` / `check-skills-lock` / `check-updater-config`。
 - 工具纪律（代理自查）：apply_patch 连续失败多次（同文件 Delete+Add、hunk 倒序、md 尾随空格、上下文含被掩码字符）；PowerShell 语法错多次；凡失败先看精确字节再重试。
+
+## 15. 记录 ≠ 生效：每条教训必须有执行点
+
+教训写进本文件只是记事。没有执行点（嵌进固定流程的脚本 / 钩子 / CI 步骤）的教训，会在下一次同类操作时被原样绕过——`security-reviewed` 标签失败三次就是证据（记录在案、工具在库、流程没接）。
+规则：写教训时必须同时写「执行点」；没有执行点的标记为"仅提示"，并尽快给出机械化方案。
+Seen 1× (2026-12-23)。
