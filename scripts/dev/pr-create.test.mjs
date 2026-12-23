@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planCreate } from "./pr-create.mjs";
+import { planCreate, verifyCreatedPr } from "./pr-create.mjs";
 
 describe("planCreate", () => {
   it("rejects non-conventional titles", () => {
@@ -20,5 +20,22 @@ describe("planCreate", () => {
     const plain = planCreate({ title: "docs: 更新规范", labels: "docs", securityReviewed: false, sensitiveFiles: [] });
     expect(plain.ok).toBe(true);
     expect(plain.labels).toEqual(["docs"]);
+  });
+
+  it("verifies a created PR against the same context gate", () => {
+    const ok = verifyCreatedPr({
+      title: "fix(ci): 改 workflow",
+      body: "正文",
+      labels: ["ci", "security-reviewed"],
+      association: "OWNER",
+    });
+    expect(ok.ok).toBe(true);
+    const bad = verifyCreatedPr({
+      title: "feat(ci): 新功能",
+      body: "正文没有 PRD ID",
+      labels: ["ci"],
+      association: "OWNER",
+    });
+    expect(bad.ok).toBe(false);
   });
 });
