@@ -1,0 +1,23 @@
+# system
+uptime=3600
+boot=1760000000
+# cpu
+cpu_model=AMD EPYC 7B13
+cpu_cores=2
+# memory
+mem_total=2080501555
+mem_used=1048576000
+# load
+load1=1.25
+# disks
+df:/=32212254720,6291456000
+df:/mnt/data volume=1073741824,1024
+# network
+net:ens5=987654321,123456789
+# ports
+ports:22=sshd
+ports:8080=node
+# services
+# processes
+proc_top:42=3.3,0.4,containerd
+proc_top:7=0.0,0.1,systemd

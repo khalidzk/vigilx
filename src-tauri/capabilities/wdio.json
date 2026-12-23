@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "wdio",
+  "description": "仅原生 E2E 构建加载（tauri.wdio.conf.json 追加）：WDIO 插件所需的执行与日志权限。正式构建不得包含本能力。",
+  "windows": ["main"],
+  "permissions": [
+    "wdio:allow-execute",
+    "wdio:allow-emit-deep-link",
+    "wdio:allow-log-frontend",
+    "wdio:allow-debug-plugin",
+    "wdio:allow-get-active-window-label",
+    "wdio:allow-get-window-states",
+    "wdio:allow-list-windows"
+  ]
+}

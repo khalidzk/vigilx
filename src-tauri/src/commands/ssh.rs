@@ -1,0 +1,219 @@
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
+use russh::ChannelMsg;
+use tauri::{AppHandle, Emitter, State};
+use tokio::sync::Mutex;
+
+use vigilx_core::error::{VigilxError, CODE_SSH_AUTH_FAILED};
+use vigilx_core::ssh::session::{AuthMethod, ConnectOptions};
+
+use crate::ipc::models::{
+    ConnectRequest, ConnectResult, PtyOpened, SshClosedEvent, SshExecResult, SshOutputEvent,
+};
+use crate::sessions::PtyHandle;
+use crate::ssh_sessions::SshSessions;
+use std::sync::Arc;
+
+fn auth_method(request: &ConnectRequest) -> Result<AuthMethod, VigilxError> {
+    match request.auth_kind.as_str() {
+        "password" => Ok(AuthMethod::Password(
+            request.secret.clone().unwrap_or_default(),
+        )),
+        "keyboard-interactive" => Ok(AuthMethod::KeyboardInteractive(
+            request.secret.clone().unwrap_or_default(),
+        )),
+        "key" => Ok(AuthMethod::PrivateKey {
+            path: PathBuf::from(request.key_path.clone().unwrap_or_default()),
+            passphrase: request.secret.clone(),
+        }),
+        other => Err(VigilxError::coded(
+            CODE_SSH_AUTH_FAILED,
+            format!("unknown auth kind: {other}"),
+        )),
+    }
+}
+
+use std::path::PathBuf;
+
+/// 连接主机（password / 键盘交互 / 私钥）；主机密钥按 TOFU 校验。
+#[tauri::command]
+pub async fn connect_ssh(
+    sessions: State<'_, SshSessions>,
+    request: ConnectRequest,
+) -> Result<ConnectResult, VigilxError> {
+    let options = ConnectOptions {
+        host: request.host.clone(),
+        port: request.port,
+        user: request.user.clone(),
+        auth: auth_method(&request)?,
+        connect_timeout_secs: 15,
+        exec_timeout_secs: 30,
+    };
+    let session = vigilx_core::ssh::session::SshSession::connect(
+        options,
+        sessions.registry.known_hosts.clone(),
+    )
+    .await?;
+    let session_id = sessions.registry.new_session_id();
+    sessions
+        .registry
+        .insert_session(session_id.clone(), session)
+        .await;
+    Ok(ConnectResult {
+        session_id,
+        host: request.host,
+        port: request.port,
+        user: request.user,
+    })
+}
+
+/// 在会话上执行单条命令并收集输出。
+#[tauri::command]
+pub async fn exec_ssh(
+    sessions: State<'_, SshSessions>,
+    session_id: String,
+    command: String,
+) -> Result<SshExecResult, VigilxError> {
+    let session = sessions.registry.session(&session_id).await?;
+    let output = session.lock().await.exec(&command).await?;
+    Ok(SshExecResult {
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        exit_code: output.exit_code,
+        duration_ms: output.duration_ms,
+    })
+}
+
+/// 打开 PTY + shell；读循环独占通道，输出经 `terminal://output` 事件推送（base64，二进制安全）。
+#[tauri::command]
+pub async fn open_pty(
+    app: AppHandle,
+    sessions: State<'_, SshSessions>,
+    session_id: String,
+    columns: u32,
+    rows: u32,
+) -> Result<PtyOpened, VigilxError> {
+    let session = sessions.registry.session(&session_id).await?;
+    let mut channel = session.lock().await.open_pty(columns, rows).await?;
+    let channel_id = sessions.registry.next_pty_id();
+    let writer = Arc::new(Mutex::new(
+        Box::new(channel.make_writer()) as Box<dyn tokio::io::AsyncWrite + Unpin + Send>
+    ));
+    let (resize_tx, mut resize_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (close_tx, mut close_rx) = tokio::sync::mpsc::unbounded_channel();
+    let closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let registry = sessions.registry.clone();
+    let handle = Arc::new(PtyHandle {
+        writer,
+        resize_tx,
+        close_tx,
+        closed,
+        session_id: session_id.clone(),
+    });
+    sessions.registry.insert_pty(channel_id, handle).await;
+
+    let app_for_task = app.clone();
+    tokio::spawn(async move {
+        let mut exit_code: Option<u32> = None;
+        let mut local_close = false;
+        loop {
+            tokio::select! {
+                message = channel.wait() => {
+                    match message {
+                        Some(ChannelMsg::Data { data }) => {
+                            let _ = app_for_task.emit(
+                                "terminal://output",
+                                SshOutputEvent {
+                                    channel_id,
+                                    data_base64: BASE64.encode(&data),
+                                    stderr: false,
+                                },
+                            );
+                        }
+                        Some(ChannelMsg::ExtendedData { data, .. }) => {
+                            let _ = app_for_task.emit(
+                                "terminal://output",
+                                SshOutputEvent {
+                                    channel_id,
+                                    data_base64: BASE64.encode(&data),
+                                    stderr: true,
+                                },
+                            );
+                        }
+                        Some(ChannelMsg::ExitStatus { exit_status }) => {
+                            exit_code = Some(exit_status);
+                        }
+                        Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) | None => break,
+                        _ => {}
+                    }
+                }
+                Some((columns, rows)) = resize_rx.recv() => {
+                    let _ = channel.window_change(columns, rows, 0, 0).await;
+                }
+                _ = close_rx.recv() => {
+                    local_close = true;
+                    break;
+                }
+            }
+        }
+        if local_close {
+            // russh 丢弃 Channel 不会向服务端发 SSH close；必须显式关闭，避免远端 shell 泄漏。
+            let _ = channel.close().await;
+        }
+        registry.remove_pty(channel_id).await;
+        let _ = app_for_task.emit(
+            "terminal://closed",
+            SshClosedEvent {
+                channel_id,
+                exit_code,
+            },
+        );
+    });
+
+    Ok(PtyOpened { channel_id })
+}
+
+/// 向 PTY 写入终端输入。
+#[tauri::command]
+pub async fn write_pty(
+    sessions: State<'_, SshSessions>,
+    channel_id: u64,
+    data: String,
+) -> Result<(), VigilxError> {
+    let pty = sessions.registry.pty(channel_id).await?;
+    pty.write(data.as_bytes()).await
+}
+
+/// 通知远端终端尺寸变化。
+#[tauri::command]
+pub async fn resize_pty(
+    sessions: State<'_, SshSessions>,
+    channel_id: u64,
+    columns: u32,
+    rows: u32,
+) -> Result<(), VigilxError> {
+    let pty = sessions.registry.pty(channel_id).await?;
+    pty.resize(columns, rows);
+    Ok(())
+}
+
+/// 关闭 PTY。
+#[tauri::command]
+pub async fn close_pty(
+    sessions: State<'_, SshSessions>,
+    channel_id: u64,
+) -> Result<(), VigilxError> {
+    let pty = sessions.registry.pty(channel_id).await?;
+    pty.close();
+    sessions.registry.remove_pty(channel_id).await;
+    Ok(())
+}
+
+/// 关闭会话（同时断开其全部 PTY）。
+#[tauri::command]
+pub async fn close_session(
+    sessions: State<'_, SshSessions>,
+    session_id: String,
+) -> Result<bool, VigilxError> {
+    Ok(sessions.registry.remove_session(&session_id).await)
+}

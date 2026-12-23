@@ -1,0 +1,467 @@
+//! SSH 集成测试：进程内 russh 服务端 + 临时密钥 / 临时 known_hosts（红线：不连真实主机）。
+mod support;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use russh::ChannelMsg;
+use tokio::sync::Mutex;
+use vigilx_core::error::{
+    VigilxError, CODE_SSH_AUTH_FAILED, CODE_SSH_HOST_KEY_CHANGED, CODE_SSH_TIMEOUT,
+};
+use vigilx_core::ssh::known_hosts::KnownHosts;
+use vigilx_core::ssh::session::{AuthMethod, ConnectOptions, SshSession};
+
+use support::{start_test_server, TestServerState, TEST_PASSWORD, TEST_USER};
+
+struct Fixture {
+    known_hosts: Arc<Mutex<KnownHosts>>,
+    port: u16,
+    _dir: tempfile::TempDir,
+    _server: russh::server::RunningServerHandle,
+}
+
+async fn fixture(state: TestServerState) -> Fixture {
+    let dir = tempfile::tempdir().expect("临时目录");
+    let known_hosts_path = dir.path().join("known_hosts.json");
+    let known_hosts = Arc::new(Mutex::new(
+        KnownHosts::load(&known_hosts_path).expect("known_hosts 必须可加载"),
+    ));
+    let (addr, _shared, handle) = start_test_server(state).await.expect("测试服务端必须启动");
+    Fixture {
+        known_hosts,
+        port: addr.port(),
+        _dir: dir,
+        _server: handle,
+    }
+}
+
+fn options(port: u16, auth: AuthMethod) -> ConnectOptions {
+    ConnectOptions {
+        host: "127.0.0.1".to_string(),
+        port,
+        user: TEST_USER.to_string(),
+        auth,
+        connect_timeout_secs: 10,
+        exec_timeout_secs: 30,
+    }
+}
+
+#[tokio::test]
+async fn password_auth_and_exec_collects_stdout_and_exit_code() {
+    let fx = fixture(TestServerState {
+        user: TEST_USER.into(),
+        password: TEST_PASSWORD.into(),
+        allowed_public_keys: vec![],
+        ..Default::default()
+    })
+    .await;
+    let mut session = SshSession::connect(
+        options(fx.port, AuthMethod::Password(TEST_PASSWORD.to_string())),
+        fx.known_hosts.clone(),
+    )
+    .await
+    .expect("密码认证必须成功");
+    let output = session.exec("uptime").await.expect("exec 必须成功");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "echo:uptime\n");
+    assert_eq!(output.exit_code, Some(0));
+    session.disconnect().await;
+    // TOFU：首次连接后 known_hosts 必须落盘
+    assert_eq!(fx.known_hosts.lock().await.entries().len(), 1);
+}
+
+#[tokio::test]
+async fn wrong_password_is_rejected_with_auth_failed_code() {
+    let fx = fixture(TestServerState {
+        user: TEST_USER.into(),
+        password: TEST_PASSWORD.into(),
+        allowed_public_keys: vec![],
+        ..Default::default()
+    })
+    .await;
+    let error = SshSession::connect(
+        options(fx.port, AuthMethod::Password("wrong-password".into())),
+        fx.known_hosts.clone(),
+    )
+    .await
+    .expect_err("错误密码必须被拒绝");
+    assert!(
+        matches!(&error, VigilxError::Coded { code, .. } if *code == CODE_SSH_AUTH_FAILED),
+        "unexpected error: {error}"
+    );
+}
+
+#[tokio::test]
+async fn public_key_auth_succeeds() {
+    let mut rng = rand::rng();
+    let key = russh::keys::PrivateKey::random(&mut rng, russh::keys::Algorithm::Ed25519)
+        .expect("生成客户端密钥");
+    let public_openssh = key.public_key().to_openssh().expect("公钥序列化");
+    let key_dir = tempfile::tempdir().expect("临时目录");
+    let private_path = {
+        let path = key_dir.path().join("id_ed25519");
+        std::fs::write(
+            &path,
+            key.to_openssh(russh::keys::ssh_key::LineEnding::LF)
+                .expect("私钥序列化"),
+        )
+        .expect("写入私钥文件");
+        path
+    };
+    let fx = fixture(TestServerState {
+        user: TEST_USER.into(),
+        password: TEST_PASSWORD.into(),
+        allowed_public_keys: vec![public_openssh],
+        ..Default::default()
+    })
+    .await;
+    let mut session = SshSession::connect(
+        options(
+            fx.port,
+            AuthMethod::PrivateKey {
+                path: private_path,
+                passphrase: None,
+            },
+        ),
+        fx.known_hosts.clone(),
+    )
+    .await
+    .expect("公钥认证必须成功");
+    let output = session.exec("id -u").await.expect("exec 必须成功");
+    assert_eq!(output.exit_code, Some(0));
+    session.disconnect().await;
+}
+
+#[tokio::test]
+async fn keyboard_interactive_auth_succeeds() {
+    let fx = fixture(TestServerState {
+        user: TEST_USER.into(),
+        password: TEST_PASSWORD.into(),
+        allowed_public_keys: vec![],
+        ..Default::default()
+    })
+    .await;
+    let mut session = SshSession::connect(
+        options(
+            fx.port,
+            AuthMethod::KeyboardInteractive(TEST_PASSWORD.to_string()),
+        ),
+        fx.known_hosts.clone(),
+    )
+    .await
+    .expect("keyboard-interactive 认证必须成功");
+    session.disconnect().await;
+}
+
+#[tokio::test]
+async fn keyboard_interactive_answers_password_only_for_the_first_prompt() {
+    let fx = fixture(TestServerState {
+        user: TEST_USER.into(),
+        password: TEST_PASSWORD.into(),
+        allowed_public_keys: vec![],
+        keyboard_prompts: 2,
+        ..Default::default()
+    })
+    .await;
+    let mut session = SshSession::connect(
+        options(
+            fx.port,
+            AuthMethod::KeyboardInteractive(TEST_PASSWORD.to_string()),
+        ),
+        fx.known_hosts.clone(),
+    )
+    .await
+    .expect("多 prompt 的 keyboard-interactive 必须只对首个 prompt 回密码");
+    session.disconnect().await;
+}
+
+#[tokio::test]
+async fn exec_times_out_as_a_whole_when_the_server_keeps_talking() {
+    let fx = fixture(TestServerState {
+        user: TEST_USER.into(),
+        password: TEST_PASSWORD.into(),
+        allowed_public_keys: vec![],
+        trickle_exec: true,
+        ..Default::default()
+    })
+    .await;
+    let mut connect_options = options(fx.port, AuthMethod::Password(TEST_PASSWORD.into()));
+    connect_options.exec_timeout_secs = 1;
+    let mut session = SshSession::connect(connect_options, fx.known_hosts.clone())
+        .await
+        .expect("连接必须成功");
+    let started = std::time::Instant::now();
+    let error = tokio::time::timeout(Duration::from_secs(8), session.exec("trickle"))
+        .await
+        .expect("exec 必须在总超时内返回，而不是无限等待")
+        .expect_err("持续输出的命令必须按总超时失败");
+    assert!(
+        matches!(&error, VigilxError::Coded { code, .. } if *code == CODE_SSH_TIMEOUT),
+        "unexpected error: {error}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(6),
+        "exec 应在 ~1s 返回，实际 {:?}",
+        started.elapsed()
+    );
+    session.disconnect().await;
+}
+
+#[tokio::test]
+async fn connect_timeout_covers_authentication() {
+    let fx = fixture(TestServerState {
+        user: TEST_USER.into(),
+        password: TEST_PASSWORD.into(),
+        allowed_public_keys: vec![],
+        hang_auth: true,
+        ..Default::default()
+    })
+    .await;
+    let mut connect_options = options(fx.port, AuthMethod::Password(TEST_PASSWORD.into()));
+    connect_options.connect_timeout_secs = 1;
+    let started = std::time::Instant::now();
+    let error = tokio::time::timeout(
+        Duration::from_secs(8),
+        SshSession::connect(connect_options, fx.known_hosts.clone()),
+    )
+    .await
+    .expect("connect 必须在超时内返回")
+    .expect_err("认证挂起必须按连接总超时失败");
+    assert!(
+        matches!(&error, VigilxError::Coded { code, .. } if *code == CODE_SSH_TIMEOUT),
+        "unexpected error: {error}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(6),
+        "认证超时应 ≈ connect_timeout_secs，实际 {:?}",
+        started.elapsed()
+    );
+}
+
+#[tokio::test]
+async fn public_key_not_in_allowlist_is_rejected() {
+    let mut rng = rand::rng();
+    let client_key = russh::keys::PrivateKey::random(&mut rng, russh::keys::Algorithm::Ed25519)
+        .expect("生成客户端密钥");
+    let allowed_key = russh::keys::PrivateKey::random(&mut rng, russh::keys::Algorithm::Ed25519)
+        .expect("生成白名单密钥");
+    let allowed = allowed_key.public_key().to_openssh().expect("公钥序列化");
+    let key_dir = tempfile::tempdir().expect("临时目录");
+    let private_path = key_dir.path().join("id_ed25519");
+    std::fs::write(
+        &private_path,
+        client_key
+            .to_openssh(russh::keys::ssh_key::LineEnding::LF)
+            .expect("私钥序列化"),
+    )
+    .expect("写入私钥文件");
+    let fx = fixture(TestServerState {
+        user: TEST_USER.into(),
+        password: TEST_PASSWORD.into(),
+        allowed_public_keys: vec![allowed],
+        ..Default::default()
+    })
+    .await;
+    let error = SshSession::connect(
+        options(
+            fx.port,
+            AuthMethod::PrivateKey {
+                path: private_path,
+                passphrase: None,
+            },
+        ),
+        fx.known_hosts.clone(),
+    )
+    .await
+    .expect_err("不在白名单里的公钥必须被拒绝");
+    assert!(
+        matches!(&error, VigilxError::Coded { code, .. } if *code == CODE_SSH_AUTH_FAILED),
+        "unexpected error: {error}"
+    );
+}
+
+#[tokio::test]
+async fn exec_reports_nonzero_exit_and_stderr() {
+    let fx = fixture(TestServerState {
+        user: TEST_USER.into(),
+        password: TEST_PASSWORD.into(),
+        allowed_public_keys: vec![],
+        ..Default::default()
+    })
+    .await;
+    let mut session = SshSession::connect(
+        options(fx.port, AuthMethod::Password(TEST_PASSWORD.into())),
+        fx.known_hosts.clone(),
+    )
+    .await
+    .expect("连接必须成功");
+    let output = session
+        .exec("secret-stderr exit-7")
+        .await
+        .expect("exec 必须成功");
+    assert_eq!(output.exit_code, Some(7));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "warn: stderr line\n"
+    );
+    session.disconnect().await;
+}
+
+#[tokio::test]
+async fn pty_shell_echoes_input() {
+    let fx = fixture(TestServerState {
+        user: TEST_USER.into(),
+        password: TEST_PASSWORD.into(),
+        allowed_public_keys: vec![],
+        ..Default::default()
+    })
+    .await;
+    let mut session = SshSession::connect(
+        options(fx.port, AuthMethod::Password(TEST_PASSWORD.into())),
+        fx.known_hosts.clone(),
+    )
+    .await
+    .expect("连接必须成功");
+    let mut channel = session.open_pty(80, 24).await.expect("PTY 必须打开");
+    let mut seen = Vec::new();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    // 先读 shell 就绪提示
+    while !seen.windows(5).any(|w| w == b"ready") {
+        let Some(msg) = tokio::time::timeout_at(deadline, channel.wait())
+            .await
+            .expect("等待 shell 提示超时")
+        else {
+            break;
+        };
+        if let ChannelMsg::Data { data } = msg {
+            seen.extend(data.iter());
+        }
+    }
+    channel.data(&b"echo vigilx\r"[..]).await.expect("写入 PTY");
+    seen.clear();
+    while !seen.windows(11).any(|w| w == b"echo vigilx") {
+        let Some(msg) = tokio::time::timeout_at(deadline, channel.wait())
+            .await
+            .expect("等待回显超时")
+        else {
+            break;
+        };
+        if let ChannelMsg::Data { data } = msg {
+            seen.extend(data.iter());
+        }
+    }
+    assert!(
+        seen.windows(11).any(|w| w == b"echo vigilx"),
+        "PTY 必须回显输入，实际：{}",
+        String::from_utf8_lossy(&seen)
+    );
+    let _ = channel.close().await;
+    session.disconnect().await;
+}
+
+#[tokio::test]
+async fn host_key_change_is_rejected() {
+    let fx = fixture(TestServerState {
+        user: TEST_USER.into(),
+        password: TEST_PASSWORD.into(),
+        allowed_public_keys: vec![],
+        ..Default::default()
+    })
+    .await;
+    let mut first = SshSession::connect(
+        options(fx.port, AuthMethod::Password(TEST_PASSWORD.into())),
+        fx.known_hosts.clone(),
+    )
+    .await
+    .expect("首次连接必须信任");
+    first.disconnect().await;
+    // 篡改已存密钥，模拟主机密钥变更
+    {
+        let mut hosts = fx.known_hosts.lock().await;
+        hosts
+            .replace("127.0.0.1", fx.port, "TAMPERED")
+            .expect("写入篡改后的 known_hosts");
+    }
+    let error = SshSession::connect(
+        options(fx.port, AuthMethod::Password(TEST_PASSWORD.into())),
+        fx.known_hosts.clone(),
+    )
+    .await
+    .expect_err("密钥变更必须被拒绝");
+    assert!(
+        matches!(&error, VigilxError::Coded { code, .. } if *code == CODE_SSH_HOST_KEY_CHANGED),
+        "unexpected error: {error}"
+    );
+}
+
+/// PRD-M0-003 / 007 的回显基线（SSH/PTY 段）：回环进程内服务端，写 1 个标记 → 收到回显的往返耗时。
+/// 用 `--nocapture` 运行可见 p50 / p95 / max；断言只守 PRD 预算（50ms），不追求纳秒级稳定。
+#[tokio::test]
+async fn pty_echo_round_trip_p95_stays_within_budget() {
+    let fx = fixture(TestServerState {
+        user: TEST_USER.into(),
+        password: TEST_PASSWORD.into(),
+        allowed_public_keys: vec![],
+        ..Default::default()
+    })
+    .await;
+    let mut session = SshSession::connect(
+        options(fx.port, AuthMethod::Password(TEST_PASSWORD.into())),
+        fx.known_hosts.clone(),
+    )
+    .await
+    .expect("连接必须成功");
+    let mut channel = session.open_pty(80, 24).await.expect("PTY 必须打开");
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let mut seen: Vec<u8> = Vec::new();
+    while !seen.windows(5).any(|w| w == b"ready") {
+        let Some(msg) = tokio::time::timeout_at(deadline, channel.wait())
+            .await
+            .expect("等待 shell 提示超时")
+        else {
+            break;
+        };
+        if let ChannelMsg::Data { data } = msg {
+            seen.extend(data.iter());
+        }
+    }
+
+    let mut samples_ms = Vec::with_capacity(200);
+    for round in 0..200u32 {
+        channel
+            .data(format!("{round:06}\r").as_bytes())
+            .await
+            .expect("写入 PTY");
+        let started = std::time::Instant::now();
+        let want = format!("{round:06}\r\n").into_bytes();
+        let mut echoed: Vec<u8> = Vec::new();
+        while !echoed.windows(want.len()).any(|window| window == want) {
+            let Some(msg) = tokio::time::timeout_at(deadline, channel.wait())
+                .await
+                .expect("等待回显超时")
+            else {
+                break;
+            };
+            if let ChannelMsg::Data { data } = msg {
+                echoed.extend(data.iter());
+            }
+        }
+        samples_ms.push(started.elapsed().as_secs_f64() * 1000.0);
+    }
+    samples_ms.sort_by(f64::total_cmp);
+    let pick = |quantile: usize| samples_ms[(samples_ms.len() - 1) * quantile / 100];
+    eprintln!(
+        "pty echo round-trip (loopback in-process server, n={}): p50={:.2}ms p95={:.2}ms max={:.2}ms",
+        samples_ms.len(),
+        pick(50),
+        pick(95),
+        samples_ms[samples_ms.len() - 1]
+    );
+    assert!(
+        pick(95) <= 50.0,
+        "PTY 回显往返 p95 {:.2}ms 超过 50ms 预算",
+        pick(95)
+    );
+    let _ = channel.close().await;
+    session.disconnect().await;
+}

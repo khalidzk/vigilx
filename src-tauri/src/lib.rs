@@ -1,0 +1,75 @@
+pub mod commands;
+pub mod ipc;
+pub mod sessions;
+pub mod ssh_sessions;
+pub mod state;
+pub mod updater;
+
+pub use vigilx_core::error;
+pub use vigilx_core::monitor;
+
+use std::sync::Arc;
+
+use tauri::Manager;
+use tokio::sync::Mutex;
+
+use vigilx_core::ssh::known_hosts::KnownHosts;
+
+use crate::monitor::ring_buffer::DEFAULT_CAPACITY;
+use crate::state::AppState;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(|app| {
+            let known_hosts_dir = app.path().app_local_data_dir()?.join("ssh");
+            let known_hosts_path = known_hosts_dir.join("known_hosts.json");
+            let registry = sessions::SessionRegistry::new(Arc::new(Mutex::new(KnownHosts::load(
+                &known_hosts_path,
+            )?)));
+            app.manage(AppState::new(DEFAULT_CAPACITY)?);
+            app.manage(ssh_sessions::SshSessions {
+                registry: Arc::new(registry),
+                known_hosts_path,
+            });
+            Ok(())
+        });
+
+    let builder = attach_wdio_plugins(builder);
+
+    if let Err(error) = builder
+        .invoke_handler(tauri::generate_handler![
+            commands::system::app_info,
+            commands::monitor::get_monitor_snapshot,
+            commands::update::check_for_updates,
+            commands::update::install_update,
+            commands::ssh::connect_ssh,
+            commands::ssh::exec_ssh,
+            commands::ssh::open_pty,
+            commands::ssh::write_pty,
+            commands::ssh::resize_pty,
+            commands::ssh::close_pty,
+            commands::ssh::close_session,
+        ])
+        .run(tauri::generate_context!())
+    {
+        eprintln!("VigilX 启动失败：{error}");
+        std::process::exit(1);
+    }
+}
+
+/// 原生 E2E / 性能探针专用：只在 `--features wdio` 下挂 WDIO 插件。
+/// 发布流水线（release.yml / build-release）从不传该 feature，所以正式产物不携带；
+/// `pnpm perf:build` 会产出 release + wdio 的二进制，供 `pnpm perf:echo` / `perf:memory` 测 release profile。
+#[cfg(feature = "wdio")]
+fn attach_wdio_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder
+        .plugin(tauri_plugin_wdio::init())
+        .plugin(tauri_plugin_wdio_webdriver::init())
+}
+
+#[cfg(not(feature = "wdio"))]
+fn attach_wdio_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder
+}

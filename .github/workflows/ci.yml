@@ -1,0 +1,382 @@
+# VigilX · CI：hygiene（环境护栏 / PRD 契约 / skip 扫描 / 工作流加固 / gitleaks）
+# + 前端 + Rust（ubuntu/windows）+ 采集脚本实机 + 安全审计 + E2E（浏览器）+ 双平台打包体积报告。
+# 聚合 gate job 是分支保护的唯一 required check（ADR-0002 §2.1）。
+# 规则：顶层 permissions 为空（默认拒绝），按 job 最小授权；所有 action 钉到 commit SHA；
+#       run 脚本不直接插值 github.event.* / head_ref 等可控输入，统一经 env 传递。改动本文件后按 docs/ci-release.md §6 复审。
+name: CI
+
+on:
+  push:
+    branches: [main, "release/**"]
+  pull_request:
+    branches: [main, "release/**"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # main 上的 run 必须跑完：Edge 发版等待 main 的绿色结论，被下一次 push 取消的 run 不算通过。
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+  VIGILX_SIZE_BUDGET_MB: "20"
+
+jobs:
+  hygiene:
+    name: Hygiene · env / prd / no-skip / workflows / gitleaks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1（版本取自 package.json#packageManager）
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: 环境护栏（.env.example 只有占位符 / 无密钥特征）
+        run: node scripts/ci/check-env.mjs
+      - name: PRD 契约门禁（manifest 与 spec / plan 一致）
+        run: node scripts/ci/check-prd-sync.mjs
+      - name: 测试红线（禁止 skip / ignore / only）
+        run: node scripts/ci/check-no-skip.mjs
+      - name: 版本一致性（package.json / tauri.conf.json / Cargo.toml）
+        run: node scripts/ci/check-version-sync.mjs
+      - name: i18n 门禁（键集合 / 占位符 / ICU）
+        run: node scripts/ci/check-i18n.mjs
+      - name: token 编译一致性
+        run: node scripts/ci/build-tokens.mjs --check
+      - name: 禁止硬编码颜色
+        run: node scripts/ci/check-tokens.mjs
+      - name: 插件清单 Schema
+        run: node scripts/ci/check-plugin.mjs "plugins/examples/*/plugin.json" "plugins/builtin/*/plugin.json"
+      - name: 架构边界（导入方向）
+        run: node scripts/ci/check-boundaries.mjs
+      - name: AGENTS.md 体积预算
+        run: node scripts/ci/check-agents-budget.mjs
+      - name: PR 标题约定
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: node scripts/ci/check-pr-title.mjs
+      - name: PR 追溯表
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node scripts/ci/check-pr-trace.mjs
+      - name: 安全评审门禁（敏感模块需 security-reviewed 标签）
+        id: pr-context
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PR_NUMBER" ]; then
+            echo "files=" >> "$GITHUB_OUTPUT"
+            echo "labels=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="$(git merge-base "origin/$BASE_REF" HEAD)"
+          git diff --name-only "$base" > changed.txt
+          gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json labels --jq '[.labels[].name] | join("\n")' > labels.txt
+          echo "files<<EOF" >> "$GITHUB_OUTPUT"
+          cat changed.txt >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+          echo "labels<<EOF" >> "$GITHUB_OUTPUT"
+          cat labels.txt >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+      - name: 安全评审门禁校验
+        env:
+          SECURITY_CHANGED_FILES: ${{ steps.pr-context.outputs.files }}
+          SECURITY_PR_LABELS: ${{ steps.pr-context.outputs.labels }}
+        run: node scripts/ci/check-security-review.mjs
+      - name: 第三方产品名红线（可提交内容不得含竞品名）
+        run: node scripts/ci/check-forbidden-terms.mjs
+      - name: 工作流加固检查（permissions / SHA 钉死 / 插值）
+        run: node scripts/ci/check-workflows.mjs
+      - name: 空白符检查（PR 引入的 diff）
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            base="$(git merge-base "origin/$BASE_REF" HEAD)"
+          else
+            base="$(git rev-parse HEAD)"
+          fi
+          git diff --check "$base"
+      - name: gitleaks（密钥扫描）
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITLEAKS_ENABLE_SUMMARY: "true"
+
+  frontend:
+    name: Frontend · ts:check / lint / unit / build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1（版本取自 package.json#packageManager）
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm ts:check
+      - run: pnpm lint
+      - run: pnpm test:coverage
+      - run: pnpm build
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-coverage
+          path: coverage/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  rust:
+    name: Rust (${{ matrix.os }}) · fmt / clippy / test / bindings
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1（stable）
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+      - name: Linux system deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - name: fmt
+        working-directory: src-tauri
+        run: cargo fmt --all --check
+      - name: clippy
+        working-directory: src-tauri
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: test
+        working-directory: src-tauri
+        run: cargo test --workspace --all-features
+      - name: IPC bindings up to date（ts-rs 导出不得手改）
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: |
+          cargo test --workspace --all-features export_bindings
+          git diff --exit-code -- ../src/lib/ipc/bindings
+      - name: 核心 crate 纯净度（vigilx-core 不得依赖壳层 / 桌面 crate；PRD-M0-010）
+        if: runner.os == 'Linux'
+        run: node scripts/ci/check-core-purity.mjs
+
+  monitor-script:
+    name: Monitor script · real Linux containers
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      VIGILX_MONITOR_FIXTURES: ${{ github.workspace }}/.tmp/monitor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1（stable）
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+      - name: Linux system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - name: Collect from container matrix（含缺工具降级场景）
+        run: |
+          mkdir -p "$VIGILX_MONITOR_FIXTURES"
+          for image in ubuntu:24.04 debian:12 alpine:3.20 busybox:1.36 quay.io/centos/centos:stream9; do
+            name="$(echo "$image" | tr ':/' '--')"
+            echo "== $image -> $name.txt"
+            docker run --rm -v "$PWD/src-tauri/resources/monitor:/monitor:ro" "$image" sh /monitor/collect.sh > "$VIGILX_MONITOR_FIXTURES/$name.txt"
+            head -n 5 "$VIGILX_MONITOR_FIXTURES/$name.txt"
+          done
+      - name: Parse live fixtures with Rust parser
+        working-directory: src-tauri
+        run: cargo test --workspace --all-features monitor_fixtures -- --nocapture
+      - name: Upload live fixtures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: monitor-live-fixtures
+          path: .tmp/monitor/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  security:
+    name: Security · cargo audit / pnpm audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1（stable）
+      - name: Install cargo-audit（预编译二进制）
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-audit
+      - name: cargo audit
+        working-directory: src-tauri
+        run: cargo audit
+      - name: cargo deny（许可证白名单）
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          working-directory: src-tauri
+          args: check licenses
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --prod --audit-level high
+
+  e2e-browser:
+    name: E2E · browser mode（WDIO + mocked IPC）
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Run E2E（browser mode）
+        run: pnpm e2e:browser
+      - name: Upload E2E logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-browser-logs
+          path: e2e/logs/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  bundle-linux:
+    name: Bundle smoke + size gate (linux)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1（stable）
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+      - name: Linux system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - run: pnpm install --frozen-lockfile
+      - name: tauri build（deb + appimage）
+        run: pnpm tauri build --bundles deb,appimage
+      - name: Size gate（报告，M2 起强制）
+        run: node scripts/ci/check-size.mjs --platform linux --budget-mb "$VIGILX_SIZE_BUDGET_MB" --dir src-tauri/target/release/bundle
+      - name: Upload bundles
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle-linux-ci
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage
+          retention-days: 7
+          if-no-files-found: error
+
+  bundle-windows:
+    name: Bundle smoke + size gate (windows)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1（stable）
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+      - run: pnpm install --frozen-lockfile
+      - name: tauri build（nsis）
+        run: pnpm tauri build --bundles nsis
+      - name: Size gate（报告，M2 起强制）
+        shell: bash
+        run: node scripts/ci/check-size.mjs --platform windows --budget-mb "$VIGILX_SIZE_BUDGET_MB" --dir src-tauri/target/release/bundle
+      - name: Upload bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle-windows-ci
+          path: src-tauri/target/release/bundle/nsis/*.exe
+          retention-days: 7
+          if-no-files-found: error
+
+  gate:
+    name: gate
+    needs: [hygiene, frontend, rust, monitor-script, security, e2e-browser, bundle-linux, bundle-windows]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: 汇总所有必需 job
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          if ! printf '%s' "$NEEDS" | jq -e 'to_entries | all(.value.result == "success" or .value.result == "skipped")' > /dev/null; then
+            printf '%s' "$NEEDS" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "  \(.key): \(.value.result)"'
+            echo "::error::存在未通过的必需 job，gate 失败"
+            exit 1
+          fi
+          echo "全部必需 job 通过，gate 绿"

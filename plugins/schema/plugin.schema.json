@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "VigilX plugin manifest",
+  "type": "object",
+  "required": ["apiVersion", "id", "name", "version", "engines", "permissions", "contributions"],
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": { "const": "1" },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$", "maxLength": 64 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 48 },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "description": { "type": "string", "maxLength": 200 },
+    "engines": {
+      "type": "object",
+      "required": ["vigilx"],
+      "additionalProperties": false,
+      "properties": { "vigilx": { "type": "string" } }
+    },
+    "permissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "status-bar.item", "side-panel.tab", "command-palette.command", "settings.section",
+          "ui.theme", "terminal.theme", "locale", "snippet-pack", "monitor-probe",
+          "runbook", "ai-tool", "storage.kv", "network.fetch", "data.monitor.read", "data.host-facts.read"
+        ]
+      }
+    },
+    "contributions": { "type": "object", "additionalProperties": { "type": "array", "maxItems": 16 } },
+    "worker": { "type": "string", "pattern": "\\.js$" },
+    "csp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "connectSrc": { "type": "array", "items": { "type": "string" }, "maxItems": 8 } }
+    }
+  }
+}

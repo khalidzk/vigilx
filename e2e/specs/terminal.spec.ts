@@ -1,0 +1,58 @@
+import { browser, $ } from "@wdio/globals";
+import type {} from "@wdio/tauri-service";
+import assert from "node:assert/strict";
+
+describe("terminal browser path", () => {
+  it("connects with the mocked ipc and renders backend output", async () => {
+    await browser.url("/");
+
+    const connect = await browser.tauri.mock("connect_ssh");
+    await connect.mockResolvedValue({
+      host: "127.0.0.1",
+      port: 2222,
+      sessionId: "s-e2e",
+      user: "vigilx",
+    });
+
+    const open = await browser.tauri.mock("open_pty");
+    await open.mockResolvedValue({ channelId: 1 });
+    const write = await browser.tauri.mock("write_pty");
+    await write.mockResolvedValue(undefined);
+
+    await $('[data-testid="host-address"]').setValue("127.0.0.1");
+    await $('[data-testid="host-port"]').setValue("2222");
+    await $('[data-testid="host-user"]').setValue("vigilx");
+    await $('[data-testid="host-secret"]').setValue("dev-only-placeholder");
+    await $('button[type="submit"]').click();
+
+    await connect.update();
+    assert.equal(connect.mock.calls.length, 1);
+    await browser.waitUntil(
+      async () => (await $('[data-testid="terminal-status"]').getText()).includes("已连接"),
+    );
+
+    await browser.tauri.emitEvent("terminal://output", {
+      channelId: 1,
+      dataBase64: btoa("E2E_READY\r\n"),
+      stderr: false,
+    });
+    await browser.waitUntil(
+      async () =>
+        (await $('[data-testid="terminal-container"] .xterm-accessibility-tree').getText())
+          .includes("E2E_READY"),
+    );
+
+    await browser.execute(() => {
+      document.querySelector(".xterm-helper-textarea")?.dispatchEvent(new FocusEvent("focus"));
+      (document.querySelector(".xterm-helper-textarea") as HTMLTextAreaElement | null)?.focus();
+    });
+    await browser.keys("E2E_INPUT");
+    await write.update();
+    assert.equal(
+      write.mock.calls
+        .map(([call]) => String((call as { data: unknown }).data))
+        .join(""),
+      "E2E_INPUT",
+    );
+  });
+});

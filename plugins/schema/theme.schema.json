@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "VigilX theme package manifest",
+  "type": "object",
+  "required": ["id", "name", "version", "engines", "tokens", "mode"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$", "maxLength": 64 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 48 },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "description": { "type": "string", "maxLength": 200 },
+    "engines": {
+      "type": "object",
+      "required": ["vigilx"],
+      "additionalProperties": false,
+      "properties": { "vigilx": { "type": "string" } }
+    },
+    "mode": { "enum": ["dark", "light"] },
+    "tokens": { "type": "string", "pattern": "\\.tokens\\.json$" },
+    "previewColors": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "surface": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "text": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "accent": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }
+      },
+      "required": ["surface", "text", "accent"]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["builtin", "user", "plugin"] },
+        "pluginId": { "type": "string" }
+      },
+      "required": ["kind"]
+    }
+  }
+}

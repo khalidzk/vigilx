@@ -1,0 +1,14 @@
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.icns binary
+*.woff binary
+*.woff2 binary
+*.exe binary
+*.msi binary
+*.dll binary
+
+# 空白符检查（git diff --check）的精确豁免：Markdown 行尾双空格是硬换行语法，不删；
+# ts-rs 生成的 bindings 不手改（由 cargo test export_bindings 重生成并做 diff 门禁）。
+*.md whitespace=-blank-at-eol,-blank-at-eof
+src/lib/ipc/bindings/** -whitespace

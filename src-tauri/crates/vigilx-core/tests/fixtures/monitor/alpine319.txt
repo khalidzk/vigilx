@@ -1,0 +1,22 @@
+# system
+uptime=600
+boot=1761111111
+# cpu
+cpu_model=unknown
+cpu_cores=1
+# memory
+mem_total=536870912
+mem_used=67108864
+# load
+load1=0.05
+# disks
+df:/=4294967296,134217728
+# network
+net:eth0=2048,4096
+# ports
+ports:22=sshd
+ports:80=nginx
+# services
+degraded=services
+# processes
+degraded=processes

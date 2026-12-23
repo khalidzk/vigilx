@@ -1,0 +1,26 @@
+# system
+uptime=86400
+boot=1700000000
+# cpu
+cpu_model=Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz
+cpu_cores=4
+# memory
+mem_total=8211472384
+mem_used=3221225472
+# load
+load1=0.52
+# disks
+df:/=42949672960,12884901888
+df:/data=107374182400,6442450944
+# network
+net:eth0=123456789,987654321
+net:eth1=1024,2048
+# ports
+ports:22=sshd
+ports:443=nginx
+ports:5432=postgres
+# services
+svc_failed:nginx.service=failed
+# processes
+proc_top:812=12.5,1.1,python3
+proc_top:1=0.1,0.2,systemd

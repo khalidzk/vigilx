@@ -1,0 +1,12 @@
+{
+  "apiVersion": "1",
+  "id": "com.vigilx.examples.status-clock",
+  "name": "状态栏时钟",
+  "version": "0.1.0",
+  "description": "在状态栏显示本地时间的示例插件（声明式贡献点）。",
+  "engines": { "vigilx": ">=0.1.0 <1.0.0" },
+  "permissions": ["status-bar.item"],
+  "contributions": {
+    "statusBar": [{ "id": "clock", "label": "{plugin.clock.label}", "worker": "worker.js#clock" }]
+  }
+}

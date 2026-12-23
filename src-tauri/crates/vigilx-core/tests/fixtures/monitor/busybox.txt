@@ -1,0 +1,19 @@
+# system
+uptime=120
+# cpu
+cpu_cores=1
+# memory
+mem_total=104857600
+mem_used=10485760
+# load
+load1=0.00
+# disks
+degraded=disks
+# network
+degraded=network
+# ports
+degraded=ports
+# services
+degraded=services
+# processes
+degraded=processes
