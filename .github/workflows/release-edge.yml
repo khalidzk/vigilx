@@ -81,18 +81,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS (Apple Silicon)
-            os: macos-latest
-            rust-targets: aarch64-apple-darwin
-            args: "--target aarch64-apple-darwin --bundles dmg,app"
-            bundle-dir: src-tauri/target/aarch64-apple-darwin/release/bundle
-            size-platform: macos
-            # M0 预算只承诺 Windows x64（PRD §7.4）：macOS report-only
-            size-enforce: "false"
-            artifact-paths: |
-              src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
-              src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz
-              src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
+          # macOS 在 M1 加入（M0 = Windows 桌面验证，PRD-M0-010）。
+          # M1 矩阵参考 magpie：macos-latest（arm64）+ macos-15-intel（x86_64），job timeout ≥ 45min，
+          # 并接受 macos-latest 高峰期排队 15–60min（2026-12-23 实测 macOS runner 长时间无分配）。
           - name: Linux (x86_64)
             os: ubuntu-22.04
             rust-targets: ""
