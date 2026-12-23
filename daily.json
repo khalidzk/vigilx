@@ -1,0 +1,11 @@
+{
+  "version": "0.0.9",
+  "notes": "VigilX v0.0.9 (edge)",
+  "pub_date": "2026-12-23T08:40:43Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYW1JY2VWS1pPNG5mWmJxS3lsclJweFRGZkU5WXN5MlN4NzcycWM4eEtkSVZPL1p3Y2dPRWl0N3NoWkdqTGVlKzFBMW9tS3UyN1AreWU0cktKc1RlN3l1Y0lJbkg5endRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDE1MjI2CWZpbGU6VmlnaWxYXzAuMC45X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjAuOQpCUEVqbnpCRyt1UStqb1paSlk2a3ZSemh4SWwvTzN6M3pzb1o4YWRiRE9WajNrSENoNU1iZGhpdWVtZU03bThPbUFFTjl4ZUt2V0ZMUDlsSHQ0UG5BQT09Cg==",
+      "url": "https://github.com/khalidzk/vigilx/releases/download/v0.0.9/nsis/VigilX_0.0.9_x64-setup.exe"
+    }
+  }
+}
