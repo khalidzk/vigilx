@@ -1,11 +1,11 @@
 {
-  "version": "0.0.10",
-  "notes": "VigilX v0.0.10 (edge)",
-  "pub_date": "2026-12-23T08:56:32Z",
+  "version": "0.0.11",
+  "notes": "VigilX v0.0.11 (edge)",
+  "pub_date": "2026-12-23T09:14:39Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYW1JY2VWS1pPNHZaOUJnSHYwWFROd1MvSm9DV01yaVNxSHlPQUFXUEk2Z0VUWk8xeXJMOXEvZU9IWWd4dnhtRWREZnhwTWlZNU8xRFdITXUxcU9WZWxFUEdEbTcvT1F3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDE2MTczCWZpbGU6VmlnaWxYXzAuMC4xMF94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4wLjEwCkpkem42djNiLzlPR1hkZVhyL0ZLeGNWOVlGbTV0Qk9KRU4xZEhacWRscDMycm9OVGkwNVhIZTBRTkU3UTVPSllFQjdyUVVxUndrVnZkbmQvSm0yQURRPT0K",
-      "url": "https://github.com/khalidzk/vigilx/releases/download/v0.0.10/nsis/VigilX_0.0.10_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRYW1JY2VWS1pPNHYzMUhZMkVpN1RFUjJIc2ptcjZLaEJ3LzgzWG1ydG5XTXMvTFRjS25RNE01TDF4a2t1TzhJUjhuaDRzNHBHQlpodlZQNS9pUEU5b2pjd3VBM29pOEFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDE3MjEyCWZpbGU6VmlnaWxYXzAuMC4xMV94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4wLjExCm1EODNTNzJISlpqVmdSankyeDVwVGpYNUdBbHlwN3kwU0lrMjFEaU1JdWx4WWI3Y1MxYTBhV2VyVUJJcmlPbkhadVJLMytDTHFrL2FvQTRLZHh1ZEF3PT0K",
+      "url": "https://github.com/khalidzk/vigilx/releases/download/v0.0.11/nsis/VigilX_0.0.11_x64-setup.exe"
     }
   }
 }
