@@ -171,7 +171,7 @@ jobs:
           VERSION: ${{ needs.guard.outputs.version }}
         run: |
           set -euo pipefail
-          (cd dist && find . -maxdepth 1 -type f ! -name '*.sig' -exec sha256sum {} \; | sed 's#  \./#  #' | sort -k2 > ../SHA256SUMS.txt)
+          (cd dist && find . -type f ! -name '*.sig' -exec sha256sum {} \; | sed 's#  \./#  #' | sort -k2 > ../SHA256SUMS.txt)
           cat SHA256SUMS.txt
           node scripts/ci/release-artifacts.mjs --dir dist --out artifacts.json
           node scripts/ci/release-channels.mjs --version "$VERSION" --tag "$TAG" --repo "$GITHUB_REPOSITORY" --notes "VigilX $TAG (edge)" --artifacts artifacts.json --out daily.json
@@ -198,7 +198,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release create "$TAG" --verify-tag --draft --prerelease --latest=false --title "VigilX $TAG" --notes "VigilX $TAG (edge)"
-          gh release upload "$TAG" --clobber dist/*
+          find dist -type f -print0 | xargs -0 gh release upload "$TAG" --clobber
           gh release upload "$TAG" --clobber SHA256SUMS.txt
           gh release view "$TAG" --json assets --jq '[.assets[].name]' > assets.json
           (gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body > generated.md) || true

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const RULES = [
   { platform: "windows-x86_64", test: /_x64-setup\.exe$/ },
-  { platform: "darwin-aarch64", test: /_aarch64\.app\.tar\.gz$/ },
+  { platform: "darwin-aarch64", test: /\.app\.tar\.gz$/ },
   { platform: "linux-x86_64", test: /_amd64\.AppImage\.tar\.gz$/ },
 ];
 
