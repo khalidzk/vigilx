@@ -1,6 +1,7 @@
 # VigilX · 原生 E2E：WebdriverIO + @wdio/tauri-service（内嵌 WebDriver；Linux 用 xvfb）。
 # PR 上只跑 Windows（合并红线的 required check：E2E (native) / windows-native）；
 # Linux 仅在 push main / 手动时运行（ADR-0002 §2.4）。
+# push main 时 Windows 已在 PR 验证过，跳过 windows-native，只保留 linux-native（避免重复占用 Windows runner）。
 name: E2E (native)
 
 on:
@@ -23,6 +24,7 @@ env:
 jobs:
   windows-native:
     name: windows-native
+    if: github.event_name != 'push'
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:

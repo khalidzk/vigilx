@@ -8,9 +8,19 @@ import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { findSensitiveFiles } from "../ci/check-security-review.mjs";
 import { validatePrTitle } from "../ci/check-pr-title.mjs";
+import { validatePrTrace } from "../ci/check-pr-trace.mjs";
 
 function gh(args) {
   return execFileSync("gh", args, { encoding: "utf8" });
+}
+
+function ghJson(args) {
+  return JSON.parse(gh(args));
+}
+
+function prAuthorAssociation(number) {
+  const repo = gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).trim();
+  return gh(["api", `repos/${repo}/pulls/${number}`, "--jq", ".author_association"]).trim();
 }
 
 function argValue(flag) {
@@ -35,13 +45,16 @@ function changedFiles() {
 }
 
 export function planCreate({ title, labels, securityReviewed, sensitiveFiles }) {
-  const plannedLabels = labels.split(",").map((label) => label.trim()).filter(Boolean);
+  const plannedLabels = new Set(labels.split(",").map((label) => label.trim()).filter(Boolean));
   const titleCheck = validatePrTitle(title);
   if (!titleCheck.ok) return { ok: false, reason: `标题：${titleCheck.reason}` };
   // 维护者的 PR：本地 pre-commit + pre-push + 全量测试通过即视为已评审
-  if (sensitiveFiles.length > 0) plannedLabels.push("security-reviewed");
-  if (securityReviewed) plannedLabels.push("security-reviewed");
-  return { ok: true, labels: plannedLabels };
+  if (sensitiveFiles.length > 0 || securityReviewed) plannedLabels.add("security-reviewed");
+  return { ok: true, labels: [...plannedLabels] };
+}
+
+export function verifyCreatedPr({ title, body, labels, association }) {
+  return validatePrTrace({ title, body, labels, association });
 }
 
 function main() {
@@ -78,10 +91,11 @@ function main() {
   console.log(url);
 
   // 创建后立刻本地复检（同一套校验函数；此时标题 / 正文 / 标签均已在远端生效）
-  const created = ghJson(["pr", "view", "--json", "number,title,body,labels,authorAssociation"]);
-  const result = validatePrTrace({
+  const created = ghJson(["pr", "view", "--json", "number,title,body,labels"]);
+  const result = verifyCreatedPr({
+    title: created.title,
     body: created.body ?? "",
-    association: created.authorAssociation ?? "OWNER",
+    association: prAuthorAssociation(created.number),
     labels: created.labels.map((label) => label.name),
   });
   console.log(`pr-create：上下文门禁${result.ok ? "通过" : `失败：${result.reason}`}`);
