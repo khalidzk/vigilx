@@ -1,0 +1,23 @@
+import { describe, expect, it } from "vitest";
+import { planCreate } from "./pr-create.mjs";
+
+describe("planCreate", () => {
+  it("rejects non-conventional titles", () => {
+    expect(planCreate({ title: "[M0][PRD-M0-008] ci: 旧写法", labels: "ci", securityReviewed: true, sensitiveFiles: [] }).ok).toBe(false);
+    expect(planCreate({ title: "feat(ci): 新写法", labels: "ci", securityReviewed: true, sensitiveFiles: [] }).ok).toBe(true);
+  });
+
+  it("blocks sensitive PRs without explicit security-reviewed acknowledgment", () => {
+    const blocked = planCreate({ title: "fix(ci): 改 workflow", labels: "ci", securityReviewed: false, sensitiveFiles: [".github/workflows/ci.yml"] });
+    expect(blocked.ok).toBe(false);
+    expect(blocked.reason).toContain("security-reviewed");
+    const allowed = planCreate({ title: "fix(ci): 改 workflow", labels: "ci", securityReviewed: true, sensitiveFiles: [".github/workflows/ci.yml"] });
+    expect(allowed.labels).toContain("security-reviewed");
+  });
+
+  it("does not add the label for non-sensitive PRs", () => {
+    const plain = planCreate({ title: "docs: 更新规范", labels: "docs", securityReviewed: false, sensitiveFiles: [] });
+    expect(plain.ok).toBe(true);
+    expect(plain.labels).toEqual(["docs"]);
+  });
+});

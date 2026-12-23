@@ -87,6 +87,8 @@ jobs:
             args: "--target aarch64-apple-darwin --bundles dmg,app"
             bundle-dir: src-tauri/target/aarch64-apple-darwin/release/bundle
             size-platform: macos
+            # M0 预算只承诺 Windows x64（PRD §7.4）：macOS report-only
+            size-enforce: "false"
             artifact-paths: |
               src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
               src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz
@@ -97,6 +99,8 @@ jobs:
             args: "--bundles deb,appimage"
             bundle-dir: src-tauri/target/release/bundle
             size-platform: linux
+            # M0 预算只承诺 Windows x64：Linux 是 CI 冒烟产物，report-only（80MB 根因 = linuxdeploy 打包 webkit/gtk 栈，M1 瘦身）
+            size-enforce: "false"
             artifact-paths: |
               src-tauri/target/release/bundle/deb/*.deb
               src-tauri/target/release/bundle/appimage/*.AppImage
@@ -108,6 +112,7 @@ jobs:
             args: "--bundles nsis,msi"
             bundle-dir: src-tauri/target/release/bundle
             size-platform: windows
+            size-enforce: "true"
             artifact-paths: |
               src-tauri/target/release/bundle/nsis/*.exe
               src-tauri/target/release/bundle/nsis/*.exe.sig
