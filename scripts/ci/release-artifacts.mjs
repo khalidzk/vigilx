@@ -33,7 +33,11 @@ function main() {
     console.error("用法：release-artifacts.mjs --dir <dist> --out artifacts.json");
     return 2;
   }
-  const files = readdirSync(dir);
+  // download-artifact merge-multiple 后文件在子目录（nsis/, appimage/, macos/ 等），需递归列出
+  const files = readdirSync(dir, { recursive: true })
+    .map((entry) => entry.replaceAll("\\", "/"))
+    .filter((entry) => !entry.endsWith("/"));
+  // mapArtifacts 的后缀正则匹配路径尾部（如 `/_x64-setup\.exe$/`），与递归路径兼容
   const artifacts = mapArtifacts(files, (name) => readFileSync(join(dir, name), "utf8"));
   if (artifacts.length === 0) {
     console.error(`release-artifacts: ${dir} 下没有更新器产物`);
