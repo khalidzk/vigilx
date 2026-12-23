@@ -20,7 +20,7 @@ export function isInternalPr({ association = "", labels = [] }) {
   return INTERNAL_ASSOCIATIONS.has((association ?? "").toUpperCase()) || labels.includes("internal");
 }
 
-export function validatePrTrace({ body, association = "", labels = [] }) {
+export function validatePrTrace({ title = "", body, association = "", labels = [] }) {
   const normalizedLabels = labels.map((label) => label.toLowerCase());
   if (normalizedLabels.includes("dependencies")) {
     return { ok: true, audience: "bot", reason: "依赖升级 PR 豁免追溯，由维护者评审后合并" };
@@ -28,7 +28,11 @@ export function validatePrTrace({ body, association = "", labels = [] }) {
   if (!(body ?? "").trim()) {
     return { ok: false, audience: "unknown", reason: "正文为空：请按 PR 模板填写（内部 PR 填追溯表；外部 PR 勾选先查伤害清单）" };
   }
+  // 内部 PR：只有 feat 需要 PRD/NFR ID；fix / ci / docs / chore / refactor 等无追溯要求（bug 的追溯对象是缺陷，不是 PRD）
   if (isInternalPr({ association, labels: normalizedLabels })) {
+    if (!/^feat\b/.test((title ?? "").trim())) {
+      return { ok: true, audience: "internal", reason: "非 feat 类型，无需 PRD 追溯" };
+    }
     const hasId = /(?:PRD|NFR)-[A-Z0-9]+-\d{3}/.test(body);
     const hasTable = /^\s*\|\s*(?:PRD|NFR)-/m.test(body);
     // 红线只要求"关联到需求"：有 PRD/NFR ID 即通过；追溯表是推荐格式，缺了只提示不阻断
@@ -49,6 +53,7 @@ function main() {
     return 0;
   }
   const result = validatePrTrace({
+    title: process.env.PR_TITLE ?? "",
     body,
     association: process.env.PR_AUTHOR_ASSOCIATION ?? "",
     labels: parseLabels(process.env.PR_LABELS),

@@ -19,11 +19,11 @@ describe("check-pr-title", () => {
 });
 
 describe("check-pr-trace", () => {
-  it("requires a PRD id and a trace table row from internal authors", () => {
+  it("requires a PRD id only from feat PRs", () => {
     const internal = { PR_AUTHOR_ASSOCIATION: "OWNER" };
-    expect(run("check-pr-trace.mjs", { ...internal, PR_BODY: "## 追溯\n| PRD ID | Spec |\n|---|---|\n| PRD-TERM-002 | 0001 §3 |" }).status).toBe(0);
-    expect(run("check-pr-trace.mjs", { ...internal, PR_BODY: "只提到 PRD-TERM-002 但没有表" }).status).toBe(0);
-    expect(run("check-pr-trace.mjs", { ...internal, PR_BODY: "什么都没有" }).status).toBe(1);
+    expect(run("check-pr-trace.mjs", { ...internal, PR_TITLE: "feat(terminal): 多会话", PR_BODY: "PRD-TERM-002" }).status).toBe(0);
+    expect(run("check-pr-trace.mjs", { ...internal, PR_TITLE: "feat(terminal): 多会话", PR_BODY: "什么都没有" }).status).toBe(1);
+    expect(run("check-pr-trace.mjs", { ...internal, PR_TITLE: "fix(ci): 修一下", PR_BODY: "什么都没有" }).status).toBe(0);
     expect(run("check-pr-trace.mjs", {}).status).toBe(0);
   });
 

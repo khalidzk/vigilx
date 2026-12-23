@@ -99,6 +99,7 @@ jobs:
       - name: PR 追溯（内部 PR：PRD 追溯；外部 PR：先查伤害）
         if: github.event_name == 'pull_request'
         env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
           PR_LABELS: ${{ steps.pr-context.outputs.labels }}
