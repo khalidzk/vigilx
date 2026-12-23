@@ -136,6 +136,7 @@ jobs:
           args: ${{ matrix.args }}
           bundle-dir: ${{ matrix.bundle-dir }}
           size-platform: ${{ matrix.size-platform }}
+          size-enforce: ${{ matrix.size-enforce }}
           artifact-name: bundle-${{ matrix.size-platform }}
           artifact-paths: ${{ matrix.artifact-paths }}
           # Release 由 publish job 在 tag 创建后统一建立；这里只上传 artifact
