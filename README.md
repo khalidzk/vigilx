@@ -24,7 +24,7 @@ P1 扩展 RDP 文件复制和用户自备 S3 兼容同步；未配置同步时�
 ## 状态
 
 - 阶段：M0 Windows 验证实现中；SSH 连接 / exec / PTY、xterm 6 终端、监控解析、浏览器与 Windows 原生 E2E 已落地。
-- M0：只验证 Windows 桌面 SSH 工作台基础路径；Android、RDP、S3 同步后置。性能基线见 `docs/benchmarks.md`（冷启动首启 407 ms、1 终端空闲内存 105.9 MB、回显 p95 17.3 ms）。剩余：首次 push 后的 CI 首跑。
+- M0：只验证 Windows 桌面 SSH 工作台基础路径；Android、RDP、S3 同步后置。性能基线见 `docs/benchmarks.md`（冷启动首启 407 ms、1 终端空闲内存 105.9 MB、回显 p95 17.3 ms）。PRD-M0-001…010 全部 implemented（CI 在 PR 与 main 上全绿，含 Windows / Linux 原生 E2E）。
 - 红线：代码与 PRD 冲突即停止；提交/合并必须单测与流程测试全绿。
 - 流水线：`ci.yml` / `e2e-native.yml` / `release.yml` 已落地，等待首次 GitHub Actions 验证。
 - 待决策：见 `docs/product-plan.md` §11（同步范围与冲突策略、RDP 实现拆分）。

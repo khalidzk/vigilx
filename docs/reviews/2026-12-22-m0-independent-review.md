@@ -99,3 +99,7 @@
 - `mem-probe.ps1` 的两个错误（参数名大小写不敏感冲突、WMI 字节单位）在首跑时暴露并修正；"工作集合计"会重复计共享页（364–418 MB），断言口径定为**私有工作集**并在 `docs/benchmarks.md` 写明。
 
 未测（如实）：1 监控会话内存（M0 无采集器）、真冷启动（OS 缓存清空）、单次端到端按键回显（两段相加为估算）。
+
+## 8. CI 首跑与首次合并（2026-12-23）
+
+PR #1 四轮 CI 后 12 项全绿并 rebase 合并；main 上 CI + E2E native（含首次 linux-native）成功。首跑暴露并修复：6 处 `rust-toolchain` 缺 `toolchain` 输入、`cargo-deny-action` 不支持 `working-directory`、gitleaks 步骤摘要 emoji 触发 runner 崩溃、gitleaks 缺只读 `GITHUB_TOKEN`、E2E 断言依赖 UI 语言、ruleset 必需检查 context 未绑定 Actions app 且须用精确 check run 名、Edge desktop job 缺 checkout。提交归属需绑定 GitHub 账号邮箱（`require_extra_approval_for_unattributed_changes`）。详见 `docs/lessons.md` §10–§12 与 `docs/ci-release.md` §5。

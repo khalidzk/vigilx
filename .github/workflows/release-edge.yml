@@ -113,6 +113,11 @@ jobs:
               src-tauri/target/release/bundle/nsis/*.exe.sig
               src-tauri/target/release/bundle/msi/*.msi
     steps:
+      # 本地 composite action 必须先存在于磁盘：先做一次轻量检出（composite 内部会按 inputs.ref 再检出目标 ref）。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.guard.outputs.sha }}
+          persist-credentials: false
       - name: Build + size gate + upload
         uses: ./.github/actions/build-release
         env:

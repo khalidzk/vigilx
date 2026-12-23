@@ -61,3 +61,21 @@ Seen 1× (2026-12-23 修复).
 为某一步改的 `TMP` / `TEMP` / `PATH` 不能泄漏到后续步骤：其它工具会把缓存写进意料之外的目录。
 证据：pre-commit 为 MSVC 把 `TMP/TEMP` 指到 `.tmp/cache`，wdio 的 chromedriver 也缓存进去，解压 `EPERM` 后回退到不匹配的驱动并挂死；限定在 rust 步骤内并还原后，整条钩子 22s 通过。
 Seen 1× (2026-12-23).
+
+## 10. 流水线从没跑过就等于没验证：规则与 context 必须对照真实上报值
+
+rulesets 的 `required_status_checks.context` 必须精确等于 check run 的名字（`gate`、`windows-native`），并绑定 `integration_id`（GitHub Actions = 15368）；"工作流 / 任务"写法只在经典分支保护有效。空仓库下 ruleset 的 `do_not_enforce_on_create: false` + 无 bypass 会让首次推送 `main` 永远被拒。
+证据：PR #1 11 项检查全绿却一直 "Expected — Waiting for status to be reported"；改为精确 context + 绑定后 `mergeStateStatus` 立即 CLEAN。首次推送需临时 disable → 推 init → 立即恢复并逐字段核对。
+Seen 1× (2026-12-23).
+
+## 11. 本地 composite action 之前必须先 checkout
+
+`uses: ./.github/actions/...` 要求 action 文件已在磁盘上；composite 内部的 checkout 发生在它启动之后，救不了 job 本身。
+证据：Edge 首跑三个 desktop job 同时报 "Can't find 'action.yml' … Did you forget to run actions/checkout"。
+Seen 1× (2026-12-23).
+
+## 12. UI 测试不依赖界面语言
+
+CI runner 多为 en-US：断言 `data-status` 这类稳定键，不断言中文文案。
+证据：browser / native E2E 在本机（zh-CN）通过、在 CI 超时，诊断打印 `status="Connected"`。
+Seen 1× (2026-12-23).
