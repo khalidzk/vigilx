@@ -79,3 +79,18 @@ Seen 1× (2026-12-23).
 CI runner 多为 en-US：断言 `data-status` 这类稳定键，不断言中文文案。
 证据：browser / native E2E 在本机（zh-CN）通过、在 CI 超时，诊断打印 `status="Connected"`。
 Seen 1× (2026-12-23).
+
+## 13. 门禁不要假设贡献者能看到内部材料
+
+PRD 在本地、不进仓库；要求标题带 PRD ID 等于拒收所有外部 PR。追溯到正文（内部 PR 才强制），外部贡献者走「先查伤害」清单。
+证据：magpie 40 个合并 PR 无一带工单号、大量外部作者；我们的标题门禁在首个外部 PR 上就会红。
+Seen 1× (2026-12-23)。
+
+## 14. 首次 CI 的过程教训（2026-12-23，全部真实发生）
+
+- 同一失败不出现第二次：触及敏感路径（`.github/`、`**/ssh`、`src/lib/ipc`、capabilities）的 PR，开 PR 时就打 `security-reviewed`（PR #1 与 #7 重复失败同一门禁）。→ 已机械化：`node scripts/dev/pr-preflight.mjs` 本地秒级跑标题 / 追溯 / 敏感标签。
+- 上线新 action 前读它的 README 必填项；首次 CI 前逐 job 本地干跑。证据：6 处 `rust-toolchain` 缺 `toolchain` 输入、`cargo-deny-action` 不支持 `working-directory`、gitleaks 缺只读 token、gitleaks 摘要 emoji 触发 runner 崩溃——四个 job 同轮失败。
+- 门禁设计要过三类样本：内部 PR / 外部 PR / 机器人 PR（Dependabot）。证据：标题门禁让 5 个 Dependabot PR 全红。
+- 改保护配置前先确认匹配规则，不凭假设改两次。证据：ruleset 必需检查先试 `integration_id` 绑定仍 BLOCKED，再改为精确 check run 名才 CLEAN。
+- 脚本 import 即执行 main 会炸测试：`check-security-review.mjs` 无 CLI 守卫；同类待包：`check-env` / `check-plugin` / `check-skills-lock` / `check-updater-config`。
+- 工具纪律（代理自查）：apply_patch 连续失败多次（同文件 Delete+Add、hunk 倒序、md 尾随空格、上下文含被掩码字符）；PowerShell 语法错多次；凡失败先看精确字节再重试。

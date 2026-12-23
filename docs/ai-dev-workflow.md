@@ -48,7 +48,7 @@
 - PRD 是产品意图源，位置为 `docs/prd/vigilx-prd.html`；该目录按 `.gitignore` 不进 Git。公开仓库的 canonical 契约是 `docs/specs/requirements.json`。
 - `docs/specs/` 是可提交、可评审、可被 CI 引用的版本化契约；spec 必须写出承接的 PRD requirement ID。
 - 代码、spec、ADR、plan、PRD 有不一致或逻辑冲突时，**停止写代码**；先写冲突说明，更新 PRD / spec / ADR，确认后再回到阶段 2。
-- 每个执行任务和 PR 必须提供追溯表：`PRD ID -> spec section -> plan task -> test name -> code path -> verification command`。
+- 每个执行任务和内部 PR 必须提供追溯表：`PRD ID -> spec section -> plan task -> test name -> code path -> verification command`（外部贡献者按 `docs/contributors.md` 走「先查伤害」清单）。
 - RDP 协议库、剪贴板策略、驱动器映射兜底，以及 S3 同步范围、加密与冲突策略，必须先在 ADR 固化；未批准不得实现。
 
 ### 2.2 每阶段的测试动作
@@ -145,8 +145,8 @@
 | 版本一致性 | `node scripts/ci/check-version-sync.mjs` | `package.json` / `tauri.conf.json` / `Cargo.toml` 三处 SemVer 一致（= 当前行起点） |
 | 行就绪度 | `node scripts/ci/check-release-readiness.mjs --line 0.1` | 该行 PRD 条目全部 `implemented` / `deferred`（带原因）；Stable 晋升前必跑 |
 | 更新器配置 | `node scripts/ci/check-updater-config.mjs` | `plugins.updater.pubkey` 已填且为 minisign 公钥；端点指向 `channels` 分支 |
-| PR 标题 | `node scripts/ci/check-pr-title.mjs`（CI） | `[M<n>][PRD-ID] 模块: 内容` |
-| PR 追溯表 | `node scripts/ci/check-pr-trace.mjs`（CI） | 正文含 PRD/NFR ID 且有追溯表 |
+| PR 标题 | `node scripts/ci/check-pr-title.mjs`（CI） | Conventional Commits：`feat(terminal): …`（≤ 72 字符） |
+| PR 追溯 | `node scripts/ci/check-pr-trace.mjs`（CI） | 内部 PR：PRD/NFR ID + 追溯表；外部 PR：先查伤害清单；依赖升级豁免 |
 | 安全评审 | `node scripts/ci/check-security-review.mjs`（CI） | 敏感模块改动必须带 security-reviewed 标签 |
 | skills 完整性 | `node scripts/ci/check-skills-lock.mjs --strict` | lock 内 skill 全部已安装；无未登记目录 |
 | 依赖许可证 | `cargo deny check licenses`（CI） | 允许清单见 `src-tauri/deny.toml`（含 MITNC 与 LicenseRef-ring） |

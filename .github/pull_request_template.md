@@ -2,13 +2,25 @@
 
 <!-- 一段话说清用户价值、范围和不做的事情。 -->
 
-标题约定：`[M<n>][PRD-XXX-000] 模块: 做了什么`；请打类型标签（feature / bug / ai / rdp / sync / ci / docs）并挂 Milestone，标题会进入自动生成的 Release Notes。
+标题用 Conventional Commits：`feat(terminal): 多会话分屏` / `fix(ci): …` / `docs: …`（≤ 72 字符，中英皆可）。请打类型标签（feature / bug / ai / rdp / sync / ci / docs / build / release）并挂 Milestone，Release Notes 按标签归类。
 
-## PRD 追溯表
+## 贡献者路径（二选一）
+
+- **内部 PR**（维护者 / 协作者，或带 `internal` 标签）：必须填写下方「PRD 追溯表」。
+- **外部 PR**：先读 `docs/contributors.md`，勾选下方「先查伤害」清单（PRD 在本地，不进仓库，无需引用）。
+
+## PRD 追溯表（内部 PR 必填）
 
 | PRD ID | Spec | Plan | Test | Code | Verification |
 |---|---|---|---|---|---|
 |  |  |  |  |  |  |
+
+## 先查伤害（外部 PR 必填，见 `docs/contributors.md`）
+
+- [ ] 本 PR 不修改 `.github/`、发布脚本或 Dockerfile（如需，已在摘要中说明）。
+- [ ] 不新增网络地址 / 上传 / 遥测，不外传凭据、令牌、Cookie 或文件。
+- [ ] 不读取或写入目标之外的凭据文件、钥匙串或配置。
+- [ ] 不新增依赖、二进制、混淆 / 编码产物或运行时拼出来的代码。
 
 ## 变更类型
 
@@ -19,21 +31,13 @@
 - [ ] 文档
 - [ ] 重构（无行为变化）
 
-## 验证
+## 验证记录（在哪个 head 跑了什么；没跑的明确写"没跑"）
 
 ```text
-node scripts/ci/check-env.mjs
-node scripts/ci/check-prd-sync.mjs
-pnpm install --frozen-lockfile
-pnpm ts:check
-pnpm lint
-pnpm test:coverage
-pnpm build
-pnpm e2e:browser
-cd src-tauri && cargo fmt --all --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test --all-features
+评审 / 测试的 head：
+跑了的命令与关键输出：
+没跑的 / 原因：
 ```
-
-请粘贴实际命令与关键结果；M0 后还必须粘贴 Windows native E2E 和体积结果。
 
 ## 合并检查
 
