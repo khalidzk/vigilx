@@ -61,7 +61,7 @@ vigilx/
 | 行就绪度 | `node scripts/ci/check-release-readiness.mjs --line 0.1`（Stable 晋升门禁） |
 | 更新器配置 | `node scripts/ci/check-updater-config.mjs`（公钥 / 通道端点） |
 | PR 标题约定 | `node scripts/ci/check-pr-title.mjs`（CI 由 PR 标题传入） |
-| PR 追溯表 | `node scripts/ci/check-pr-trace.mjs`（CI 由 PR 正文传入） |
+| PR 追溯 | `node scripts/ci/check-pr-trace.mjs`（CI 由 PR 正文 / 作者归属传入） |
 | 安全评审门禁 | `node scripts/ci/check-security-review.mjs`（敏感模块 PR 必须带 security-reviewed 标签） |
 | skills 完整性 | `node scripts/ci/check-skills-lock.mjs --strict`（pre-push） |
 | 依赖许可证 | `cargo deny check licenses`（CI，白名单见 `src-tauri/deny.toml`） |
@@ -105,7 +105,7 @@ vigilx/
 
 - `.github/workflows/`：`ci.yml`（PR 门禁 + gate）、`e2e-native.yml`（Windows 原生 E2E 为合并红线）、`release-edge.yml`（CI 在 main 成功后自动出 `v0.<行>.<n>` Pre-release + 签名更新器产物 + `channels/daily.json`）、`release-promote.yml`（PRD 行就绪 + CI/原生 E2E + 浸泡 24h → Latest + `stable.json`）、`release.yml`（手动重建已存在 tag）。
 - 版本：仓库三处版本 = 当前行起点（M1 `0.1.0`、M2 `0.2.0`…），Edge 构建注入 `0.<行>.<run_number>`；改里程碑 = bump 版本的 PR。tag 不可复用、不可移动。
-- PR 标题 `[M<n>][PRD-ID] 模块: 内容` + 类型标签（feature/bug/ai/rdp/sync/ci/docs），决定 Release Notes 类目；实现某 PRD 条目的 PR 同时把 `requirements.json` 状态改为 implemented 并填 evidence。
+- PR 标题用 Conventional Commits（`feat(terminal): …` / `fix(ci): …` / `docs: …`，≤ 72 字符）+ 类型标签（feature/bug/ai/rdp/sync/ci/docs），决定 Release Notes 类目；实现某 PRD 条目的 PR 同时把 `requirements.json` 状态改为 implemented 并填 evidence。
 - 分支保护必须要求 PR、required CI checks 和 Windows 原生 E2E；禁止 force push；stale review 失效。
 - 所有 action 钉 commit SHA；顶层 `permissions: {}`；改流水线必须按 `docs/ci-release.md` §5/§6 用 `github-actions-hardening` skill 复审并用 `npx -y js-yaml` 校验。
 - 发布：Edge 自动（Pre-release，不抢 Latest）；Stable 只能晋升（门禁见 ADR-0003）；更新包必须签名（私钥只在 GitHub Secrets）；不自动 push 代码。
@@ -123,7 +123,7 @@ vigilx/
 
 - 按 `docs/ai-dev-workflow.md` 流水线：spec → ADR → plan → 批准 → 执行 → 评审 → 验证 → 提交。
 - 没有批准的计划不写代码；评审用独立上下文；宣称完成前跑门禁命令并贴结果。
-- 没有稳定 PRD requirement ID 的代码任务不允许进入执行；每个 PR 必须提供 PRD → spec → plan → test → code → verification 追溯表。
+- 没有稳定 PRD requirement ID 的代码任务不允许进入执行；内部 PR 必须提供 PRD → spec → plan → test → code → verification 追溯表（外部贡献者按 `docs/contributors.md` 走「先查伤害」清单）；提交体记录怎么验证、哪个测试没有它会红。
 - 授权短语："可以，执行吧" = 开始执行；"提交吧" = commit；push 需单独指令。
 
 ## 安全与边界

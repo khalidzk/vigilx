@@ -60,6 +60,7 @@
 - 每次改动用 `github-actions-hardening` skill 全文过一遍（触发器信任级别、注入、权限、SHA、secrets）。
 - ruleset 必需检查的 `context` 必须精确等于 check run 名（`gate`、`windows-native`）并绑定 `integration_id: 15368`（GitHub Actions）；"工作流 / 任务"写法在 rulesets 下不会被识别（2026-12-23 实测）。空仓库 bootstrap：ruleset 对 `~DEFAULT_BRANCH` 且 `do_not_enforce_on_create: false` 时首次推送也会被拒，需临时 `enforcement=disabled` → 推 init 提交 → 立即恢复 `active` 并逐字段核对。
 - `uses: ./.github/actions/*` 的 job 之前必须先 `actions/checkout`（本地 composite 文件要先在磁盘上）。
+- 夜间复盘（`nightly-review.yml`，每天 03:17）：收集过去 24h 的提交 / workflow 失败 / 重跑 / 返工信号与未绿 PR，更新 label `nightly-review` 的滚动 issue；教训由维护者确认后写进 `docs/lessons.md`（三振晋升）。
 
 ## 6. 改流水线的流程
 
