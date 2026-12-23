@@ -58,6 +58,8 @@
 - `run:` 脚本不直接插值可控输入（`github.event.*`、`head_ref`、`inputs.tag` 等）——一律经 `env:` 传入再加引号使用。
 - 不用 `pull_request_target` / `workflow_run` 跑不可信代码；fork PR 天然无 secrets。
 - 每次改动用 `github-actions-hardening` skill 全文过一遍（触发器信任级别、注入、权限、SHA、secrets）。
+- ruleset 必需检查的 `context` 必须精确等于 check run 名（`gate`、`windows-native`）并绑定 `integration_id: 15368`（GitHub Actions）；"工作流 / 任务"写法在 rulesets 下不会被识别（2026-12-23 实测）。空仓库 bootstrap：ruleset 对 `~DEFAULT_BRANCH` 且 `do_not_enforce_on_create: false` 时首次推送也会被拒，需临时 `enforcement=disabled` → 推 init 提交 → 立即恢复 `active` 并逐字段核对。
+- `uses: ./.github/actions/*` 的 job 之前必须先 `actions/checkout`（本地 composite 文件要先在磁盘上）。
 
 ## 6. 改流水线的流程
 

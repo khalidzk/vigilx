@@ -34,8 +34,8 @@
       "parameters": {
         "strict_required_status_checks_policy": true,
         "required_status_checks": [
-          { "context": "CI / gate" },
-          { "context": "E2E (native) / windows-native" }
+          { "context": "gate", "integration_id": 15368 },
+          { "context": "windows-native", "integration_id": 15368 }
         ]
       }
     }
