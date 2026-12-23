@@ -1,0 +1,137 @@
+# VigilX · Stable 晋升：把一个 Edge 版本晋升为 Latest（ADR-0003 §2.3）。
+# 门禁：该行 PRD 条目全部 implemented/deferred + 该 commit CI 与 Windows 原生 E2E 成功 + 浸泡 ≥ 24h（urgent 跳过）。
+# 动作：翻 Latest / 取消 pre-release（可附亮点）→ channels/stable.json → 关闭对应 GitHub Milestone。
+name: Release (promote)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 要晋升的 Edge 版本 tag（如 v0.1.12）
+        required: true
+      urgent:
+        description: 跳过 24h 浸泡（安全修复）
+        type: boolean
+        default: false
+      highlights:
+        description: 亮点（Markdown，追加到 Notes 顶部，可空）
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: release-promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: promote
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Resolve（tag 必须是纯 SemVer 稳定版；行 = major.minor）
+        id: resolve
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::只能晋升纯 SemVer 的 Edge 版本（vX.Y.Z）：$TAG"; exit 1
+          fi
+          sha="$(git rev-parse HEAD)"
+          line="$(printf '%s' "${TAG#v}" | sed -E 's/^([0-9]+\.[0-9]+)\.[0-9]+$/\1/')"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "line=$line" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: PRD 行就绪门禁
+        run: node scripts/ci/check-release-readiness.mjs --line "${{ steps.resolve.outputs.line }}"
+      - name: 该 commit 的 CI 与 Windows 原生 E2E 必须成功
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.resolve.outputs.sha }}
+        run: |
+          set -euo pipefail
+          for workflow in "CI" "E2E (native)"; do
+            conclusion="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --commit "$SHA" --json status,conclusion,createdAt --jq '[.[]] | sort_by(.createdAt) | last | select(.status == "completed") | .conclusion')"
+            if [ "$conclusion" != "success" ]; then
+              echo "::error::$workflow 在 $SHA 的结论为 '${conclusion:-无}'，不能晋升"
+              exit 1
+            fi
+          done
+      - name: 浸泡门禁（Edge 发布 ≥ 24h；urgent 跳过）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          URGENT: ${{ inputs.urgent }}
+          SOAK_HOURS: "24"
+        run: |
+          set -euo pipefail
+          created="$(gh release view "$TAG" --json createdAt --jq .createdAt)"
+          prerelease="$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)"
+          if [ "$prerelease" != "true" ]; then echo "::error::$TAG 不是 Pre-release（已晋升或不是 Edge 构建）"; exit 1; fi
+          hours=$(( ( $(date -u +%s) - $(date -u -d "$created" +%s) ) / 3600 ))
+          echo "created=$created soak_hours=$hours"
+          if [ "$URGENT" != "true" ] && [ "$hours" -lt "$SOAK_HOURS" ]; then
+            echo "::error::浸泡不足：$hours h < $SOAK_HOURS h（安全修复可用 urgent=true 跳过）"; exit 1
+          fi
+      - name: 翻 Latest / 取消 pre-release（亮点追加到 Notes 顶部）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          HIGHLIGHTS: ${{ inputs.highlights }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json body --jq .body > body.md
+          if [ -n "$HIGHLIGHTS" ]; then printf '%s\n\n---\n\n%s\n' "$HIGHLIGHTS" "$(cat body.md)" > notes.md; else cp body.md notes.md; fi
+          gh release edit "$TAG" --prerelease=false --latest --notes-file notes.md
+      - name: 写 channels/stable.json（按 Release 实际 asset + 签名重建）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release download "$TAG" -D dist -p '*-setup.exe' -p '*.app.tar.gz' -p '*.AppImage.tar.gz' -p '*.sig'
+          node scripts/ci/release-artifacts.mjs --dir dist --out artifacts.json
+          node scripts/ci/release-channels.mjs --version "$VERSION" --tag "$TAG" --repo "$GITHUB_REPOSITORY" --notes "VigilX $TAG" --artifacts artifacts.json --out stable.json
+          gh auth setup-git
+          (git clone -q --depth 1 --branch channels "https://github.com/$GITHUB_REPOSITORY.git" channels || git clone -q "https://github.com/$GITHUB_REPOSITORY.git" channels)
+          cd channels
+          git checkout -q -B channels
+          cp ../stable.json stable.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add stable.json
+          git diff --cached --quiet && { echo "stable.json 无变化"; exit 0; }
+          git commit -q -m "channels: stable -> $TAG"
+          git push -q origin channels
+      - name: 关闭对应 GitHub Milestone
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINE: ${{ steps.resolve.outputs.line }}
+        run: |
+          set -euo pipefail
+          milestone="$(node -p "require('./docs/specs/requirements.json').releases.find(r => r.line === process.env.LINE)?.milestone ?? ''")"
+          [ -n "$milestone" ] || { echo "releases[] 无行 $LINE"; exit 1; }
+          number="$(gh api "repos/$GITHUB_REPOSITORY/milestones?state=open" --jq ".[] | select(.title | startswith(\"$milestone \")) | .number")"
+          if [ -n "$number" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/milestones/$number" -f state=closed --jq '"closed milestone #\(.number) \(.title)"'
+          else
+            echo "没有打开的 Milestone「$milestone …」，跳过"
+          fi
+      - name: Summary
+        env:
+          TAG: ${{ inputs.tag }}
+        run: echo "promoted https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG as Latest and stable.json" >> "$GITHUB_STEP_SUMMARY"

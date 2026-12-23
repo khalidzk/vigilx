@@ -1,0 +1,114 @@
+# 复合动作：检出 → 注入版本 → tauri build（release 配置：更新器产物 + 签名）→ 体积门禁 → 上传 artifact / Release。
+# 被 release-edge.yml 与 release.yml（重建）共用，保证两条路径产物完全一致。
+name: Build VigilX release
+description: Checkout a ref, inject the build version, build signed updater artifacts, run the size gate and upload.
+inputs:
+  ref:
+    description: Git ref (tag or sha) to build
+    required: true
+  version:
+    description: Version injected into the build (must equal the tag without v)
+    required: true
+  rust-targets:
+    description: Extra rust targets (empty for none)
+    required: false
+    default: ""
+  args:
+    description: Extra `tauri build` args (bundles / target)
+    required: false
+    default: ""
+  bundle-dir:
+    description: Bundle directory for the size gate
+    required: true
+  size-platform:
+    description: Size gate platform (linux|macos|windows)
+    required: true
+  artifact-name:
+    description: actions/upload-artifact name
+    required: true
+  artifact-paths:
+    description: Multiline paths uploaded as artifact (installers + .sig)
+    required: true
+  release-tag:
+    description: Release tag to upload assets to (empty = skip upload)
+    required: false
+    default: ""
+  size-budget-mb:
+    description: Size budget in MB
+    required: false
+    default: "20"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ inputs.ref }}
+        persist-credentials: false
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 22
+        cache: pnpm
+    - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+      with:
+        toolchain: stable
+        targets: ${{ inputs.rust-targets }}
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: src-tauri
+    - name: Linux system deps
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+    - name: Build（版本由 VIGILX_BUILD_VERSION 注入；签名密钥来自调用方 env）
+      shell: bash
+      env:
+        VIGILX_BUILD_VERSION: ${{ inputs.version }}
+        TAURI_SIGNING_PRIVATE_KEY: ${{ env.TAURI_SIGNING_PRIVATE_KEY }}
+        TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        BUILD_ARGS: ${{ inputs.args }}
+      run: |
+        set -euo pipefail
+        # inputs 只经 env 进入脚本，不直接插值（防表达式注入）；--config 按顺序合并，后者覆盖前者。
+        # 版本必须到达 tauri.conf 的 version：安装包文件名、exe 版本资源、updater 的 current_version 都由它决定。
+        printf '{"version":"%s"}' "$VIGILX_BUILD_VERSION" > "$RUNNER_TEMP/vigilx-version.json"
+        pnpm tauri build --config src-tauri/tauri.release.conf.json --config "$RUNNER_TEMP/vigilx-version.json" $BUILD_ARGS
+    - name: 产物版本断言（注入的版本必须到达文件名，否则更新器会陷入死循环）
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        DIR: ${{ inputs.bundle-dir }}
+      run: node scripts/ci/check-release-version.mjs --version "$VERSION" --dir "$DIR"
+    - name: Size gate（发布强制）
+      shell: bash
+      env:
+        PLATFORM: ${{ inputs.size-platform }}
+        DIR: ${{ inputs.bundle-dir }}
+        BUDGET: ${{ inputs.size-budget-mb }}
+      run: node scripts/ci/check-size.mjs --platform "$PLATFORM" --budget-mb "$BUDGET" --dir "$DIR" --enforce
+    - name: Upload artifact
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.artifact-paths }}
+        retention-days: 14
+        if-no-files-found: error
+    - name: Upload to Release
+      if: inputs.release-tag != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ env.GH_TOKEN }}
+        TAG: ${{ inputs.release-tag }}
+        UPLOAD_PATHS: ${{ inputs.artifact-paths }}
+      run: |
+        set -euo pipefail
+        # 多行 artifact-paths 逐行上传，避免空格分隔歧义
+        while IFS= read -r pattern; do
+          [ -n "$pattern" ] || continue
+          for file in $pattern; do gh release upload "$TAG" --clobber "$file"; done
+        done <<< "$UPLOAD_PATHS"

@@ -1,0 +1,211 @@
+# VigilX · Edge 持续发版：CI 在 main 成功后自动出版本（ADR-0003 §2.2/§2.3）。
+# 版本 = 0.<行>.<run_number>；三平台签名产物 → 体积门禁 + 版本断言 → 全部成功后才打 annotated tag（不可复用）
+# → 草稿 Release → 上传 → 校验和 → 通道文件 daily.json → 以 Pre-release 发布（不抢 Latest）。Stable 由 release-promote.yml 晋升。
+# workflow_run 只接受同仓 + main + success（job 级守卫；check-workflows 校验该形态）。
+name: Release (edge)
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release-edge
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  VIGILX_SIZE_BUDGET_MB: "20"
+
+jobs:
+  guard:
+    name: guard
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      # 本 job 只解析版本，不需要推送凭据；tag 在三平台构建全部成功后由 publish job 创建（失败不留孤儿 tag）。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Resolve version（行 = 仓库版本 major.minor；构建号 = run_number）
+        id: resolve
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          node scripts/ci/check-version-sync.mjs
+          line="$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")"
+          version="$line.$RUN_NUMBER"
+          echo "sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+      - name: 更新器配置守卫（公钥 + 通道端点）
+        run: node scripts/ci/check-updater-config.mjs
+      - name: 签名私钥必须存在（未签名更新包禁止发布）
+        env:
+          SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::error::缺少 secret TAURI_SIGNING_PRIVATE_KEY。本机执行：pnpm tauri signer generate -w ~/.vigilx/vigilx-updater.key；然后 gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.vigilx/vigilx-updater.key（有密码再设 TAURI_SIGNING_PRIVATE_KEY_PASSWORD）；公钥填入 src-tauri/tauri.conf.json 的 plugins.updater.pubkey。"
+            exit 1
+          fi
+  desktop:
+    name: Desktop · ${{ matrix.name }}
+    needs: guard
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple Silicon)
+            os: macos-latest
+            rust-targets: aarch64-apple-darwin
+            args: "--target aarch64-apple-darwin --bundles dmg,app"
+            bundle-dir: src-tauri/target/aarch64-apple-darwin/release/bundle
+            size-platform: macos
+            artifact-paths: |
+              src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+              src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz
+              src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
+          - name: Linux (x86_64)
+            os: ubuntu-22.04
+            rust-targets: ""
+            args: "--bundles deb,appimage"
+            bundle-dir: src-tauri/target/release/bundle
+            size-platform: linux
+            artifact-paths: |
+              src-tauri/target/release/bundle/deb/*.deb
+              src-tauri/target/release/bundle/appimage/*.AppImage
+              src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz
+              src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz.sig
+          - name: Windows (x64)
+            os: windows-latest
+            rust-targets: ""
+            args: "--bundles nsis,msi"
+            bundle-dir: src-tauri/target/release/bundle
+            size-platform: windows
+            artifact-paths: |
+              src-tauri/target/release/bundle/nsis/*.exe
+              src-tauri/target/release/bundle/nsis/*.exe.sig
+              src-tauri/target/release/bundle/msi/*.msi
+    steps:
+      - name: Build + size gate + upload
+        uses: ./.github/actions/build-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          ref: ${{ needs.guard.outputs.sha }}
+          version: ${{ needs.guard.outputs.version }}
+          rust-targets: ${{ matrix.rust-targets }}
+          args: ${{ matrix.args }}
+          bundle-dir: ${{ matrix.bundle-dir }}
+          size-platform: ${{ matrix.size-platform }}
+          artifact-name: bundle-${{ matrix.size-platform }}
+          artifact-paths: ${{ matrix.artifact-paths }}
+          # Release 由 publish job 在 tag 创建后统一建立；这里只上传 artifact
+          release-tag: ""
+
+  publish:
+    name: publish
+    needs: [guard, desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      # 本 job 需要凭据推送 tag；只运行 main 上自己的脚本，不执行外部输入。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.guard.outputs.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bundle-*
+          path: dist
+          merge-multiple: true
+      - name: 校验和 + 更新器产物清单 + 通道文件
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.guard.outputs.tag }}
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          set -euo pipefail
+          (cd dist && find . -maxdepth 1 -type f ! -name '*.sig' -exec sha256sum {} \; | sed 's#  \./#  #' | sort -k2 > ../SHA256SUMS.txt)
+          cat SHA256SUMS.txt
+          node scripts/ci/release-artifacts.mjs --dir dist --out artifacts.json
+          node scripts/ci/release-channels.mjs --version "$VERSION" --tag "$TAG" --repo "$GITHUB_REPOSITORY" --notes "VigilX $TAG (edge)" --artifacts artifacts.json --out daily.json
+          cat daily.json
+      - name: 创建 annotated tag（三平台构建成功后才打；已存在则终止，tag 不可复用）
+        env:
+          HEAD_SHA: ${{ needs.guard.outputs.sha }}
+          TAG: ${{ needs.guard.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::tag $TAG 已存在：run_number 重跑不会出版本，需要重建请走 release.yml"
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "VigilX $TAG (edge)" "$HEAD_SHA"
+          git push origin "$TAG"
+      - name: 草稿 Release → 上传产物 → 最终 Notes（含实际 asset 的 Install 区）→ 发布为 Pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.guard.outputs.tag }}
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --verify-tag --draft --prerelease --latest=false --title "VigilX $TAG" --notes "VigilX $TAG (edge)"
+          gh release upload "$TAG" --clobber dist/*
+          gh release upload "$TAG" --clobber SHA256SUMS.txt
+          gh release view "$TAG" --json assets --jq '[.assets[].name]' > assets.json
+          (gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body > generated.md) || true
+          node scripts/ci/release-notes.mjs --version "$VERSION" --tag "$TAG" --repo "$GITHUB_REPOSITORY" --assets assets.json --generated generated.md --out notes.md
+          gh release edit "$TAG" --notes-file notes.md --draft=false --prerelease --latest=false
+          echo "published: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+      - name: 更新 channels 分支的 daily.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.guard.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git clone -q --depth 1 --branch channels "https://github.com/$GITHUB_REPOSITORY.git" channels || git clone -q "https://github.com/$GITHUB_REPOSITORY.git" channels
+          cd channels
+          git checkout -q -B channels
+          cp ../daily.json daily.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add daily.json
+          if git diff --cached --quiet; then echo "daily.json 无变化"; exit 0; fi
+          git commit -q -m "channels: daily -> $TAG"
+          git push -q origin channels

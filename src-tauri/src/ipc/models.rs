@@ -1,0 +1,112 @@
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// 连接请求。**不实现 Debug**（含密码 / 口令），日志只允许打印 host/port/user。
+#[derive(Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub struct ConnectRequest {
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    /// `password` | `keyboard-interactive` | `key`
+    pub auth_kind: String,
+    /// 密码（password / keyboard-interactive）或私钥口令（key）
+    pub secret: Option<String>,
+    /// 私钥路径（key）
+    pub key_path: Option<String>,
+}
+
+/// 连接结果。
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub struct ConnectResult {
+    pub session_id: String,
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+}
+
+/// 一次 exec 的结果。
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub struct SshExecResult {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit_code: Option<u32>,
+    #[ts(type = "number")]
+    pub duration_ms: u64,
+}
+
+/// PTY 打开结果。
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub struct PtyOpened {
+    #[ts(type = "number")]
+    pub channel_id: u64,
+}
+
+/// `terminal://output` 事件载荷；二进制安全（base64），由前端解码后写入 xterm。
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub struct SshOutputEvent {
+    #[ts(type = "number")]
+    pub channel_id: u64,
+    pub data_base64: String,
+    pub stderr: bool,
+}
+
+/// `terminal://closed` 事件载荷。
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub struct SshClosedEvent {
+    #[ts(type = "number")]
+    pub channel_id: u64,
+    pub exit_code: Option<u32>,
+}
+
+/// 应用元信息，`app_info` command 返回。
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub struct AppInfo {
+    pub name: String,
+    pub version: String,
+    pub platform: String,
+    pub profile: String,
+}
+
+impl AppInfo {
+    pub fn current() -> Self {
+        let version = option_env!("VIGILX_BUILD_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"));
+        Self {
+            name: env!("CARGO_PKG_NAME").to_string(),
+            version: version.to_string(),
+            platform: std::env::consts::OS.to_string(),
+            profile: if cfg!(debug_assertions) {
+                "debug"
+            } else {
+                "release"
+            }
+            .to_string(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppInfo;
+
+    #[test]
+    fn app_info_matches_crate_metadata() {
+        let info = AppInfo::current();
+        assert_eq!(info.name, "vigilx");
+        assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
+        assert!(!info.platform.is_empty());
+    }
+}

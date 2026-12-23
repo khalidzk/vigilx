@@ -1,0 +1,25 @@
+# system
+uptime=7200
+boot=1761000000
+# cpu
+cpu_model=Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz
+cpu_cores=12
+# memory
+mem_total=16826650624
+mem_used=9663676416
+# load
+load1=2.10
+# disks
+df:/=21474836480,10737418240
+df:/boot=1073741824,402653184
+# network
+net:ens192=5678,9012
+# ports
+ports:22=sshd
+ports:9090=cockpit-ws
+# services
+svc_failed:cockpit.socket=failed
+svc_failed:tmp.mount=failed
+# processes
+proc_top:1234=5.5,2.2,java
+proc_top:99=0.2,0.3,sshd

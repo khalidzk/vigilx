@@ -1,0 +1,44 @@
+[package]
+name = "vigilx"
+version = "0.0.1"
+description = "VigilX（值守）— 跨端 AI 运维工作台"
+authors = ["khalidzk"]
+license = "LicenseRef-MITNC-1.0"
+repository = "https://github.com/khalidzk/vigilx"
+edition = "2021"
+default-run = "vigilx"
+build = "build.rs"
+publish = false
+
+[workspace]
+members = ["crates/vigilx-core"]
+
+[lib]
+name = "vigilx_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+russh = { version = "0.66.2", default-features = false, features = ["ring", "flate2", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp", "key-ecdsa", "key-mldsa", "key-rsa", "key-encryption", "hash-sha1"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tauri = { version = "2.13.1", features = [] }
+ts-rs = "12.0.1"
+tauri-plugin-updater = "2.14.1"
+base64 = "0.22.1"
+tokio = { version = "1.55.0", features = ["sync", "time", "macros", "rt"] }
+tauri-plugin-wdio = { version = "2.0.0", optional = true }
+tauri-plugin-wdio-webdriver = { version = "2.0.0", optional = true }
+
+[dev-dependencies]
+rand = "0.10.5"
+
+[features]
+default = []
+# 原生 E2E 专用（CI e2e-native）：正式构建不得开启，避免把 WebDriver 服务打进发布包。
+wdio = ["dep:tauri-plugin-wdio", "dep:tauri-plugin-wdio-webdriver"]
+
+[dependencies.vigilx-core]
+path = "crates/vigilx-core"

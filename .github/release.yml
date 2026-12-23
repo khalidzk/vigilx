@@ -1,0 +1,18 @@
+# GitHub 原生 generate-notes 的分类配置（ADR-0003 §2.4）：PR 打了对应标签即归入该类目。
+changelog:
+  categories:
+    - title: "🚀 新功能 / Features"
+      labels: ["feature", "enhancement"]
+    - title: "🐛 错误修复 / Bug Fixes"
+      labels: ["bug", "fix"]
+    - title: "🤖 AI 助手 / AI"
+      labels: ["ai"]
+    - title: "🖥️ RDP 与同步 / RDP & Sync"
+      labels: ["rdp", "sync"]
+    - title: "🔧 CI / 构建 / CI & Build"
+      labels: ["ci", "build", "release"]
+    - title: "📄 文档 / Docs"
+      labels: ["docs"]
+  exclude:
+    labels: ["skip-release"]
+    authors: []

@@ -1,0 +1,14 @@
+# 启动：docker compose -f docker/sshd/compose.yaml up -d --build
+# 自定义密码：在同目录 .env 里设置 DEV_PASSWORD（.env 已 gitignore；不要用真实密码）。
+services:
+  sshd:
+    build:
+      context: .
+      args:
+        DEV_USER: ${DEV_USER:-vigilx}
+        DEV_PASSWORD: ${DEV_PASSWORD:-dev-only-placeholder}
+    image: vigilx-sshd-dev:local
+    container_name: vigilx-sshd-dev
+    ports:
+      - "127.0.0.1:2222:22"   # 只绑定回环：绝不暴露到局域网
+    restart: unless-stopped

@@ -1,0 +1,70 @@
+#!/usr/bin/env sh
+# VigilX 提交红线：提交前必须全量单测、类型检查、lint、契约门禁与依赖审计通过。
+# 禁止 --no-verify；跳过钩子等于绕过红线（AGENTS.md / docs/ai-dev-workflow.md §3.1）。
+set -eu
+
+step() {
+  printf '\n==> %s\n' "$1"
+}
+
+# Windows 下 cargo 编译 C 依赖（ring / aws-lc-rs）需要 vcvars 的 INCLUDE/LIB；
+# 本机安全策略可能拒绝子进程写 %TEMP%（cl 报 D8050 "cannot write command line to debug record"），
+# 统一把 TMP/TEMP 指到仓库内忽略目录。GitHub runner 两项都已就绪，钩子不生效。
+prepare_msvc_env() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+      if [ -z "${INCLUDE:-}" ] && [ -f scripts/dev/msvc-env.ps1 ]; then
+        eval "$(powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/msvc-env.ps1 -Shell sh)"
+      fi
+      powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path (Join-Path (Get-Location) '.tmp/cache') | Out-Null"
+      export TMP="$(pwd)/.tmp/cache" TEMP="$(pwd)/.tmp/cache"
+      export AWS_LC_SYS_PREBUILT_NASM=1
+      ;;
+  esac
+}
+
+step "hygiene：环境护栏 / PRD 契约 / skip 扫描 / 工作流加固 / 空白符"
+node scripts/ci/check-env.mjs
+node scripts/ci/check-prd-sync.mjs
+node scripts/ci/check-no-skip.mjs
+node scripts/ci/check-workflows.mjs
+node scripts/ci/check-forbidden-terms.mjs
+node scripts/ci/check-version-sync.mjs
+node scripts/ci/check-i18n.mjs
+node scripts/ci/check-tokens.mjs
+node scripts/ci/build-tokens.mjs --check
+node scripts/ci/check-plugin.mjs "plugins/examples/*/plugin.json" "plugins/builtin/*/plugin.json"
+node scripts/ci/check-boundaries.mjs
+node scripts/ci/check-agents-budget.mjs
+node scripts/ci/check-codegraph.mjs
+git diff --check --cached
+
+step "frontend：ts:check / lint / 单测 / 构建"
+pnpm ts:check
+pnpm lint
+pnpm test
+pnpm build
+
+if [ -f src-tauri/Cargo.toml ]; then
+  step "rust：fmt / clippy / test"
+  saved_tmp="${TMP:-}"; saved_temp="${TEMP:-}"
+  prepare_msvc_env
+  (cd src-tauri && cargo fmt --all --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features)
+  # TMP/TEMP 重定向只服务于 MSVC 的 cl.exe，rust 步骤结束必须还原：
+  # 否则 wdio 会把 chromedriver 缓存也放进仓库 .tmp，解压时 EPERM，回退到不匹配的驱动后挂死（2026-12-23 实测）。
+  if [ -n "$saved_tmp" ]; then export TMP="$saved_tmp"; else unset TMP; fi
+  if [ -n "$saved_temp" ]; then export TEMP="$saved_temp"; else unset TEMP; fi
+fi
+
+step "流程测试：browser E2E"
+if [ -f e2e/wdio.browser.conf.ts ]; then
+  pnpm e2e:browser
+else
+  echo "跳过：wdio.browser.conf.ts 尚未落地（M0 §4.3）"
+fi
+
+step "依赖审计"
+# 显式走官方 advisory 库：npmmirror 等镜像不实现 audit 端点，不能让镜像拖垮门禁。
+pnpm --registry=https://registry.npmjs.org/ audit --prod --audit-level high
+
+echo "pre-commit：全部通过"

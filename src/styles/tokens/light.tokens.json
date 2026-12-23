@@ -1,0 +1,21 @@
+{
+  "surface": {
+    "0": { "$value": "{color.slate.50}" },
+    "panel": { "$value": "#ffffff" },
+    "panel2": { "$value": "{color.slate.100}" },
+    "hover": { "$value": "{color.slate.200}" }
+  },
+  "border": {
+    "subtle": { "$value": "{color.slate.200}" }
+  },
+  "text": {
+    "primary": { "$value": "{color.slate.950}" },
+    "muted": { "$value": "{color.slate.500}" }
+  },
+  "accent": { "$value": "{color.blue.600}" },
+  "status": {
+    "success": { "$value": "{color.emerald.600}" },
+    "warn": { "$value": "{color.amber.600}" },
+    "danger": { "$value": "{color.red.600}" }
+  }
+}

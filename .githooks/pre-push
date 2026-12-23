@@ -1,0 +1,66 @@
+#!/usr/bin/env sh
+# VigilX 合并红线前置：push 前重跑全量门禁（含覆盖率与 Rust），防止绕过钩子的提交出库。
+set -eu
+
+step() {
+  printf '\n==> %s\n' "$1"
+}
+
+# 同 pre-commit：Windows 下注入 MSVC 环境并把 TMP/TEMP 指到仓库内。
+prepare_msvc_env() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+      if [ -z "${INCLUDE:-}" ] && [ -f scripts/dev/msvc-env.ps1 ]; then
+        eval "$(powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/msvc-env.ps1 -Shell sh)"
+      fi
+      powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path (Join-Path (Get-Location) '.tmp/cache') | Out-Null"
+      export TMP="$(pwd)/.tmp/cache" TEMP="$(pwd)/.tmp/cache"
+      export AWS_LC_SYS_PREBUILT_NASM=1
+      ;;
+  esac
+}
+
+step "hygiene"
+node scripts/ci/check-env.mjs
+node scripts/ci/check-prd-sync.mjs
+node scripts/ci/check-no-skip.mjs
+node scripts/ci/check-workflows.mjs
+node scripts/ci/check-forbidden-terms.mjs
+node scripts/ci/check-version-sync.mjs
+node scripts/ci/check-skills-lock.mjs --strict
+node scripts/ci/check-i18n.mjs
+node scripts/ci/check-tokens.mjs
+node scripts/ci/build-tokens.mjs --check
+node scripts/ci/check-plugin.mjs "plugins/examples/*/plugin.json" "plugins/builtin/*/plugin.json"
+node scripts/ci/check-boundaries.mjs
+node scripts/ci/check-agents-budget.mjs
+node scripts/ci/check-codegraph.mjs
+
+step "frontend：覆盖率"
+pnpm ts:check
+pnpm lint
+pnpm test:coverage
+pnpm build
+
+if [ -f src-tauri/Cargo.toml ]; then
+  step "rust：fmt / clippy / test"
+  saved_tmp="${TMP:-}"; saved_temp="${TEMP:-}"
+  prepare_msvc_env
+  (cd src-tauri && cargo fmt --all --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features)
+  node scripts/ci/check-core-purity.mjs
+  # TMP/TEMP 重定向只服务于 MSVC 的 cl.exe，rust 步骤结束必须还原（否则 wdio 的 chromedriver 缓存会被带进 .tmp 并挂死）。
+  if [ -n "$saved_tmp" ]; then export TMP="$saved_tmp"; else unset TMP; fi
+  if [ -n "$saved_temp" ]; then export TEMP="$saved_temp"; else unset TEMP; fi
+fi
+
+step "流程测试：browser E2E"
+if [ -f e2e/wdio.browser.conf.ts ]; then
+  pnpm e2e:browser
+else
+  echo "跳过：wdio.browser.conf.ts 尚未落地（M0 §4.3）"
+fi
+
+step "依赖审计"
+pnpm --registry=https://registry.npmjs.org/ audit --prod --audit-level high
+
+echo "pre-push：全部通过"

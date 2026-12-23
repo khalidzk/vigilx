@@ -1,0 +1,40 @@
+# 依赖许可证白名单（我们是 MITNC，不传染但要求依赖许可宽松）+ 安全源审计。
+# CI 用 EmbarkStudios/cargo-deny-action（钉 SHA）运行 `cargo deny check`。
+[graph]
+all-features = true
+
+[licenses]
+version = 2
+allow = [
+  "LicenseRef-MITNC-1.0",
+  "LicenseRef-ring",
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "CDLA-Permissive-2.0",
+  "Zlib",
+  "CC0-1.0",
+  "0BSD",
+  "MPL-2.0",
+]
+exceptions = [
+  # ring 的许可证是自定义名称（内容为 OpenSSL/ISC 风格，允许再分发）
+  { name = "ring", allow = ["LicenseRef-ring"] },
+]
+
+[bans]
+multiple-versions = "warn"
+skip = []
+
+[advisories]
+yanked = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

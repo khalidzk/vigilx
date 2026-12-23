@@ -1,0 +1,49 @@
+#!/usr/bin/env node
+// 把 dist/ 里的安装包与 .sig 映射为更新器平台清单：[{ platform, file, signature }]。
+// 平台判定按文件名后缀；同一平台多文件时优先更新器实际下载的包（NSIS setup.exe / app.tar.gz / AppImage.tar.gz）。
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const RULES = [
+  { platform: "windows-x86_64", test: /_x64-setup\.exe$/ },
+  { platform: "darwin-aarch64", test: /_aarch64\.app\.tar\.gz$/ },
+  { platform: "linux-x86_64", test: /_amd64\.AppImage\.tar\.gz$/ },
+];
+
+export function mapArtifacts(files, readSignature) {
+  const artifacts = [];
+  for (const rule of RULES) {
+    const file = files.find((name) => rule.test.test(name));
+    if (!file) continue;
+    const signatureFile = `${file}.sig`;
+    if (!files.includes(signatureFile)) {
+      throw new Error(`${file} 缺少签名文件 ${signatureFile}（未签名更新包禁止发布）`);
+    }
+    artifacts.push({ platform: rule.platform, file, signature: readSignature(signatureFile).trim() });
+  }
+  return artifacts;
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  const dir = args[args.indexOf("--dir") + 1];
+  const out = args[args.indexOf("--out") + 1];
+  if (!args.includes("--dir") || !args.includes("--out")) {
+    console.error("用法：release-artifacts.mjs --dir <dist> --out artifacts.json");
+    return 2;
+  }
+  const files = readdirSync(dir);
+  const artifacts = mapArtifacts(files, (name) => readFileSync(join(dir, name), "utf8"));
+  if (artifacts.length === 0) {
+    console.error(`release-artifacts: ${dir} 下没有更新器产物`);
+    return 1;
+  }
+  writeFileSync(out, JSON.stringify(artifacts, null, 2) + "\n");
+  console.log(`release-artifacts: ${artifacts.map((a) => a.platform).join(", ")}`);
+  return 0;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  process.exit(main());
+}
