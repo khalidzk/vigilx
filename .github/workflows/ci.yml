@@ -64,14 +64,10 @@ jobs:
         run: node scripts/ci/check-boundaries.mjs
       - name: AGENTS.md 体积预算
         run: node scripts/ci/check-agents-budget.mjs
-      - name: PR 标题约定
+      - name: PR 标题约定（Conventional Commits）
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: node scripts/ci/check-pr-title.mjs
-      - name: PR 追溯表
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: node scripts/ci/check-pr-trace.mjs
       - name: 安全评审门禁（敏感模块需 security-reviewed 标签）
         id: pr-context
         env:
@@ -99,6 +95,12 @@ jobs:
           SECURITY_CHANGED_FILES: ${{ steps.pr-context.outputs.files }}
           SECURITY_PR_LABELS: ${{ steps.pr-context.outputs.labels }}
         run: node scripts/ci/check-security-review.mjs
+      - name: PR 追溯（内部 PR：PRD 追溯；外部 PR：先查伤害）
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
+          PR_LABELS: ${{ steps.pr-context.outputs.labels }}
+        run: node scripts/ci/check-pr-trace.mjs
       - name: 第三方产品名红线（可提交内容不得含竞品名）
         run: node scripts/ci/check-forbidden-terms.mjs
       - name: 工作流加固检查（permissions / SHA 钉死 / 插值）

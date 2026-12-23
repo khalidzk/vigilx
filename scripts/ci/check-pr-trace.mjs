@@ -1,15 +1,62 @@
 #!/usr/bin/env node
-// PR 追溯门禁：正文必须含至少一个 PRD/NFR ID 与追溯表行（| PRD-… |）。
-const body = process.env.PR_BODY ?? "";
-const hasId = /(?:PRD|NFR)-[A-Z0-9]+-\d{3}/.test(body);
-const hasTable = /^\s*\|\s*(?:PRD|NFR)-/m.test(body);
-if (!body.trim()) {
-  console.log("check-pr-trace passed（本地模式：未提供 PR_BODY）");
-  process.exit(0);
+// PR 追溯门禁（分内部 / 外部）：
+// - 内部 PR（作者 OWNER / MEMBER / COLLABORATOR，或带 internal 标签）：正文必须含 PRD/NFR ID 与追溯表行（| PRD-… |）。
+// - 外部 PR：PRD 在本地不进仓库，贡献者拿不到；改为必须勾选 docs/contributors.md 的「先查伤害」清单。
+// - 依赖升级 PR（dependencies 标签，Dependabot）豁免：由维护者评审后合并。
+// CI 由 env 传入 PR_BODY / PR_AUTHOR_ASSOCIATION / PR_LABELS；本地无 env 时放行（提示）。
+import { fileURLToPath } from "node:url";
+
+const INTERNAL_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+const HARM_CHECK = /\[x\][^\n]*先查伤害/;
+
+export function parseLabels(raw) {
+  return (raw ?? "")
+    .split(/\r?\n/)
+    .map((label) => label.trim().toLowerCase())
+    .filter(Boolean);
 }
-if (hasId && hasTable) {
-  console.log("check-pr-trace passed");
-  process.exit(0);
+
+export function isInternalPr({ association = "", labels = [] }) {
+  return INTERNAL_ASSOCIATIONS.has((association ?? "").toUpperCase()) || labels.includes("internal");
 }
-console.error("check-pr-trace failed: 正文缺少 PRD ID 或追溯表（模板里的 PRD 追溯表必须填写）");
-process.exit(1);
+
+export function validatePrTrace({ body, association = "", labels = [] }) {
+  const normalizedLabels = labels.map((label) => label.toLowerCase());
+  if (normalizedLabels.includes("dependencies")) {
+    return { ok: true, audience: "bot", reason: "依赖升级 PR 豁免追溯，由维护者评审后合并" };
+  }
+  if (!(body ?? "").trim()) {
+    return { ok: false, audience: "unknown", reason: "正文为空：请按 PR 模板填写（内部 PR 填追溯表；外部 PR 勾选先查伤害清单）" };
+  }
+  if (isInternalPr({ association, labels: normalizedLabels })) {
+    const hasId = /(?:PRD|NFR)-[A-Z0-9]+-\d{3}/.test(body);
+    const hasTable = /^\s*\|\s*(?:PRD|NFR)-/m.test(body);
+    if (hasId && hasTable) return { ok: true, audience: "internal", reason: "" };
+    return { ok: false, audience: "internal", reason: "内部 PR 正文缺少 PRD/NFR ID 或追溯表行（| PRD-… | spec | plan | test | code | verification |）" };
+  }
+  if (HARM_CHECK.test(body)) return { ok: true, audience: "external", reason: "" };
+  return { ok: false, audience: "external", reason: "外部 PR 需勾选「先查伤害」清单（docs/contributors.md），说明不改 .github/、不加依赖 / 遥测 / 凭据访问 / 二进制" };
+}
+
+function main() {
+  const body = process.env.PR_BODY;
+  if (body === undefined) {
+    console.log("check-pr-trace passed（本地模式：未提供 PR_BODY）");
+    return 0;
+  }
+  const result = validatePrTrace({
+    body,
+    association: process.env.PR_AUTHOR_ASSOCIATION ?? "",
+    labels: parseLabels(process.env.PR_LABELS),
+  });
+  if (!result.ok) {
+    console.error(`check-pr-trace failed: ${result.reason}`);
+    return 1;
+  }
+  console.log(`check-pr-trace passed${result.reason ? `（${result.reason}）` : ""}`);
+  return 0;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  process.exit(main());
+}

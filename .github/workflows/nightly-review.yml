@@ -1,0 +1,49 @@
+name: Nightly review
+
+# 夜间复盘（进化慢环，ADR-0003 §2.4 / docs/lessons.md）：每夜收集过去 24h 的提交、
+# workflow 失败 / 重跑、返工信号与未绿 PR，生成滚动复盘 issue（label: nightly-review）。
+# 维护者晨读后把确认的教训写进 docs/lessons.md；LLM 复盘代理待接入（需供应商与密钥决策）。
+on:
+  schedule:
+    - cron: "17 19 * * *" # 每天 03:17（北京时间）
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: nightly-review
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: 生成并发布复盘报告
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: 生成复盘报告（过去 24h）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/review/nightly-report.mjs --since-hours 24 --out .tmp/nightly/report.md
+      - name: 发布 / 更新滚动 issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          existing="$(gh issue list --label nightly-review --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --title "夜间复盘（滚动）" --body-file .tmp/nightly/report.md
+            echo "updated issue #$existing"
+          else
+            gh issue create --title "夜间复盘（滚动）" --label nightly-review --body-file .tmp/nightly/report.md
+          fi
