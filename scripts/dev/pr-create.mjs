@@ -35,13 +35,12 @@ function changedFiles() {
 }
 
 export function planCreate({ title, labels, securityReviewed, sensitiveFiles }) {
-  const plannedLabels = labels.split(",").map((label) => label.trim()).filter(Boolean);
+  const plannedLabels = new Set(labels.split(",").map((label) => label.trim()).filter(Boolean));
   const titleCheck = validatePrTitle(title);
   if (!titleCheck.ok) return { ok: false, reason: `标题：${titleCheck.reason}` };
   // 维护者的 PR：本地 pre-commit + pre-push + 全量测试通过即视为已评审
-  if (sensitiveFiles.length > 0) plannedLabels.push("security-reviewed");
-  if (securityReviewed) plannedLabels.push("security-reviewed");
-  return { ok: true, labels: plannedLabels };
+  if (sensitiveFiles.length > 0 || securityReviewed) plannedLabels.add("security-reviewed");
+  return { ok: true, labels: [...plannedLabels] };
 }
 
 function main() {

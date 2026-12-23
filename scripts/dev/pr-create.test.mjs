@@ -13,6 +13,7 @@ describe("planCreate", () => {
     expect(blocked.labels).toContain("security-reviewed");
     const allowed = planCreate({ title: "fix(ci): 改 workflow", labels: "ci", securityReviewed: true, sensitiveFiles: [".github/workflows/ci.yml"] });
     expect(allowed.labels).toContain("security-reviewed");
+    expect(allowed.labels.filter((label) => label === "security-reviewed")).toHaveLength(1);
   });
 
   it("does not add the label for non-sensitive PRs", () => {
