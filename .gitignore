@@ -1,0 +1,66 @@
+# Node / 前端
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Rust / Tauri
+src-tauri/target/
+src-tauri/gen/schemas/
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/build/
+src-tauri/gen/android/local.properties
+src-tauri/gen/apple/build/
+src-tauri/gen/apple/**/xcuserdata/
+
+# 签名与密钥：永不提交
+*.key
+*.keystore
+*.jks
+*.p12
+*.pem
+*.crt
+*.cer
+*.pfx
+*.kdbx
+/secrets/
+*.mobileprovision
+.env
+.env.*
+.env.local
+.env.*.local
+!.env.example
+
+# E2E 产物
+e2e/logs/
+e2e/screenshots/
+
+# 临时文件根目录（红线）：所有临时验证 / 临时文件只进这里，不允许私建目录
+.tmp/
+
+# CodeGraph 本机索引（机器相关数据库）
+.codegraph/
+
+# 本地
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
+.claude/
+
+# PRD 本地工作稿：不进仓库；版本化契约落在 docs/specs/
+docs/prd/
+
+# 本地开发说明与私有研究资料：不进仓库
+docs/local/
+
+# 第三方 skills：由 skills-lock.json + scripts/install-skills.mjs 本地恢复；项目专有 vigilx-* 提交
+.agents/skills/*
+!.agents/skills/vigilx-*/
+# 个人协作画像永不提交（junction → docs/local/skills/）
+.agents/skills/vigilx-khalidzk/
+
+# 第三方界面参考截图：含竞品信息且版权不明，仅本地保留
+docs/reference/ui-screenshots/
