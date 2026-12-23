@@ -115,7 +115,8 @@ jobs:
       - name: gitleaks（密钥扫描）
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
-          GITLEAKS_ENABLE_SUMMARY: "true"
+          # 关闭步骤摘要：摘要里的 emoji 会让 GitHub runner 在写日志时抛 EncoderFallbackException（2026-12-23 首跑实测）
+          GITLEAKS_ENABLE_SUMMARY: "false"
 
   frontend:
     name: Frontend · ts:check / lint / unit / build
@@ -247,18 +248,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1（stable）
         with:
           toolchain: stable
-      - name: Install cargo-audit（预编译二进制）
+      - name: Install cargo-audit / cargo-deny（预编译二进制）
         uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
-          tool: cargo-audit
+          tool: cargo-audit,cargo-deny
       - name: cargo audit
         working-directory: src-tauri
         run: cargo audit
       - name: cargo deny（许可证白名单）
-        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
-        with:
-          working-directory: src-tauri
-          args: check licenses
+        working-directory: src-tauri
+        run: cargo deny check licenses
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

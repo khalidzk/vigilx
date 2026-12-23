@@ -22,7 +22,8 @@ describe("native terminal path", () => {
     await connect.update();
     assert.equal(connect.mock.calls.length, 1);
     await browser.waitUntil(
-      async () => (await $('[data-testid="terminal-status"]').getText()).includes("已连接"),
+      // 不依赖 UI 语言（CI runner 多为 en-US）：断言状态键
+      async () => (await $('[data-testid="terminal-status"]').getAttribute("data-status")) === "connected",
     );
 
     await browser.tauri.emitEvent("terminal://output", {

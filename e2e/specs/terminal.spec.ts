@@ -29,8 +29,9 @@ describe("terminal browser path", () => {
     assert.equal(connect.mock.calls.length, 1);
     await browser
       .waitUntil(
-        async () => (await $('[data-testid="terminal-status"]').getText()).includes("已连接"),
-        { timeout: 15000, timeoutMsg: "terminal never reached 已连接" },
+        // 不依赖 UI 语言：CI runner 多为 en-US，断言状态键而不是文案
+        async () => (await $('[data-testid="terminal-status"]').getAttribute("data-status")) === "connected",
+        { timeout: 15000, timeoutMsg: "terminal never reached connected" },
       )
       .catch(async (error: unknown) => {
         // 失败时把页面真实状态与浏览器 console 打出来，避免只看到一句超时
