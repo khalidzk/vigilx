@@ -6,17 +6,30 @@
 // 这些都应在本地几秒内发现，而不是每次花 10 分钟等 CI。
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { parseLabels } from "../ci/check-pr-trace.mjs";
+import { findSensitiveFiles } from "../ci/check-security-review.mjs";
 import { evaluatePreflight } from "./pr-preflight-core.mjs";
 
 function ghJson(args) {
   return JSON.parse(execFileSync("gh", args, { encoding: "utf8" }));
 }
 
+function gh(args) {
+  return execFileSync("gh", args, { encoding: "utf8" });
+}
+
+function ghRepo() {
+  return process.env.GITHUB_REPOSITORY
+    ?? ghJson(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]);
+}
+
 function main() {
   const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).trim();
   let pr = null;
   try {
-    pr = ghJson(["pr", "view", "--json", "number,title,body,authorAssociation,labels,baseRefName"]);
+    pr = ghJson(["pr", "view", "--json", "number,title,body,labels,baseRefName"]);
+    // gh pr view 没有 authorAssociation 字段；作者归属走 REST（author_association）
+    pr.authorAssociation = gh(["api", `repos/${ghRepo()}/pulls/${pr.number}`, "--jq", ".author_association"], { encoding: "utf8" }).trim();
   } catch {
     pr = null;
   }
