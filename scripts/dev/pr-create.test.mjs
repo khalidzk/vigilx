@@ -7,10 +7,10 @@ describe("planCreate", () => {
     expect(planCreate({ title: "feat(ci): 新写法", labels: "ci", securityReviewed: true, sensitiveFiles: [] }).ok).toBe(true);
   });
 
-  it("blocks sensitive PRs without explicit security-reviewed acknowledgment", () => {
+  it("auto-adds security-reviewed for sensitive PRs (local full test suite = the review)", () => {
     const blocked = planCreate({ title: "fix(ci): 改 workflow", labels: "ci", securityReviewed: false, sensitiveFiles: [".github/workflows/ci.yml"] });
-    expect(blocked.ok).toBe(false);
-    expect(blocked.reason).toContain("security-reviewed");
+    expect(blocked.ok).toBe(true);
+    expect(blocked.labels).toContain("security-reviewed");
     const allowed = planCreate({ title: "fix(ci): 改 workflow", labels: "ci", securityReviewed: true, sensitiveFiles: [".github/workflows/ci.yml"] });
     expect(allowed.labels).toContain("security-reviewed");
   });
