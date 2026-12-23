@@ -253,7 +253,7 @@ const TerminalPane: Component<TerminalPaneProps> = (props) => {
   return (
     <section class="terminal-pane" data-testid="terminal-pane">
       <div class="terminal-meta">
-        <span role="status" data-testid="terminal-status">
+        <span role="status" data-testid="terminal-status" data-status={status()}>
           {t(`terminal.status.${status()}`)}
         </span>
         <span data-testid="terminal-renderer">{t(`terminal.renderer.${renderer()}`)}</span>
