@@ -8,6 +8,7 @@ export const config = {
       "goog:chromeOptions": {
         args: ["--headless=new", "--disable-gpu"],
       },
+      "goog:loggingPrefs": { browser: "ALL" },
       "wdio:tauriServiceOptions": {
         mode: "browser",
         devServerUrl: "http://localhost:5173",

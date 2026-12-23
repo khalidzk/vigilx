@@ -27,9 +27,21 @@ describe("terminal browser path", () => {
 
     await connect.update();
     assert.equal(connect.mock.calls.length, 1);
-    await browser.waitUntil(
-      async () => (await $('[data-testid="terminal-status"]').getText()).includes("已连接"),
-    );
+    await browser
+      .waitUntil(
+        async () => (await $('[data-testid="terminal-status"]').getText()).includes("已连接"),
+        { timeout: 15000, timeoutMsg: "terminal never reached 已连接" },
+      )
+      .catch(async (error: unknown) => {
+        // 失败时把页面真实状态与浏览器 console 打出来，避免只看到一句超时
+        const status = await $('[data-testid="terminal-status"]').getText().catch(() => "?");
+        const renderer = await $('[data-testid="terminal-renderer"]').getText().catch(() => "?");
+        const logs = await browser.getLogs("browser").catch(() => []);
+        console.error(
+          `[e2e-diag] status="${status}" renderer="${renderer}" console=${JSON.stringify(logs).slice(0, 3000)}`,
+        );
+        throw error;
+      });
 
     await browser.tauri.emitEvent("terminal://output", {
       channelId: 1,

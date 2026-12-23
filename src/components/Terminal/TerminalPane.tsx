@@ -33,6 +33,18 @@ interface TerminalSession {
   dispose: () => void;
 }
 
+// 容器可能尚未完成布局（懒挂载 / headless 环境）：尺寸测不到时等下一帧再试，而不是直接判失败。
+const DIMENSION_RETRY_FRAMES = 20;
+
+async function measureDimensions(fitAddon: FitAddon) {
+  for (let frame = 0; frame < DIMENSION_RETRY_FRAMES; frame += 1) {
+    const dimensions = fitAddon.proposeDimensions();
+    if (dimensions) return dimensions;
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  }
+  return fitAddon.proposeDimensions();
+}
+
 function decodeBase64(value: string): Uint8Array {
   const binary = atob(value);
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
@@ -154,13 +166,6 @@ function startTerminalSession(options: TerminalSessionOptions): TerminalSession 
     void backend.writePty(channelId, data);
   });
 
-  const dimensions = fitAddon.proposeDimensions();
-  if (!dimensions) {
-    options.onStatusChange("failed");
-    dispose();
-    return { dispose: () => undefined };
-  }
-
   options.onStatusChange("connecting");
   void (async () => {
     const [unlistenOutput, unlistenClosed] = await Promise.all([
@@ -173,6 +178,12 @@ function startTerminalSession(options: TerminalSessionOptions): TerminalSession 
       return;
     }
     unlisteners.push(unlistenOutput, unlistenClosed);
+    const dimensions = await measureDimensions(fitAddon);
+    if (!dimensions || disposed) {
+      options.onStatusChange("failed");
+      dispose();
+      return;
+    }
     const opened = await backend.openPty(sessionId, dimensions.cols, dimensions.rows);
     if (disposed) return;
     channelId = opened.channelId;
