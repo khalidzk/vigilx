@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.1",
   "type": "module",
-  "license": "LicenseRef-MITNC-1.0",
+  "license": "SEE LICENSE IN LICENSE",
   "packageManager": "pnpm@12.11.2",
   "scripts": {
     "setup:win": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/setup-windows.ps1",
