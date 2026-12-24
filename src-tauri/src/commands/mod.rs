@@ -1,3 +1,4 @@
+pub mod collect;
 pub mod credentials;
 pub mod monitor;
 pub mod ssh;

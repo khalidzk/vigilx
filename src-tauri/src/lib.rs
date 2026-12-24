@@ -51,6 +51,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::system::app_info,
             commands::monitor::get_monitor_snapshot,
+            commands::collect::collect_monitor,
             commands::update::check_for_updates,
             commands::update::install_update,
             commands::ssh::connect_ssh,

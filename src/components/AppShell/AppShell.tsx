@@ -214,6 +214,7 @@ const AppShell: Component<AppShellProps> = (props) => {
       <MonitorPanel
         hostname={selectedHostname()}
         address={selectedAddress()}
+        sessionId={sessionId()}
         connected={Boolean(sessionId())}
       />
       <StatusBar />
