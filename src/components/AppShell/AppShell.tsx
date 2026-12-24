@@ -9,6 +9,10 @@ import type { HostGroup, HostInput, HostRecord } from "../../lib/hosts/model";
 import HostPanel from "../Hosts/HostPanel";
 import HostFormDialog from "../Hosts/HostFormDialog";
 import StatusBar from "../StatusBar/StatusBar";
+import IconRail from "../Workbench/IconRail";
+import WorkspaceTabs from "../Workbench/WorkspaceTabs";
+import CommandBar from "../Workbench/CommandBar";
+import MonitorPanel from "../Monitor/MonitorPanel";
 
 const TerminalPane = lazy(() => import("../Terminal/TerminalPane"));
 
@@ -32,6 +36,11 @@ const AppShell: Component<AppShellProps> = (props) => {
   const [dialogGroupId, setDialogGroupId] = createSignal<string | null>(null);
   const [savingHost, setSavingHost] = createSignal(false);
   const [importing, setImporting] = createSignal(false);
+
+  const selectedHost = () =>
+    hosts().find((host) => host.id === selectedHostId()) ?? null;
+  const selectedHostname = () => selectedHost()?.name ?? t("app.name");
+  const selectedAddress = () => selectedHost()?.address ?? "—";
 
   const refreshHosts = async () => {
     setHostsBusy(true);
@@ -175,6 +184,7 @@ const AppShell: Component<AppShellProps> = (props) => {
 
   return (
     <div class="app-shell" data-theme-mode={props.activeTheme}>
+      <IconRail active="terminal" />
       <aside class="app-panel host-panel">
         <HostPanel
           busy={hostsBusy()}
@@ -193,15 +203,19 @@ const AppShell: Component<AppShellProps> = (props) => {
         />
       </aside>
       <main class="app-session">
-        <h1>{t("shell.session.title")}</h1>
-        <Loading fallback={<section class="terminal-placeholder">...</section>}>
-          <TerminalPane sessionId={sessionId()} />
-        </Loading>
+        <WorkspaceTabs hostname={selectedHostname()} connected={Boolean(sessionId())} />
+        <div class="terminal-area">
+          <Loading fallback={<section class="terminal-placeholder">...</section>}>
+            <TerminalPane sessionId={sessionId()} />
+          </Loading>
+        </div>
+        <CommandBar />
       </main>
-      <aside class="app-panel monitor-panel">
-        <h2>{t("shell.monitor.title")}</h2>
-        <p>{t("shell.monitor.subtitle")}</p>
-      </aside>
+      <MonitorPanel
+        hostname={selectedHostname()}
+        address={selectedAddress()}
+        connected={Boolean(sessionId())}
+      />
       <StatusBar />
       <Show when={dialogOpen()}>
         <HostFormDialog

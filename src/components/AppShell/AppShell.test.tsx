@@ -13,7 +13,7 @@ describe("AppShell", () => {
       </I18nProvider>
     ));
     expect(getByText("主机")).toBeTruthy();
-    expect(getByText("监控")).toBeTruthy();
+    expect(getByText("实时监控")).toBeTruthy();
     expect(getByTestId("host-add")).toBeTruthy();
     await vi.waitFor(() =>
       expect(getByTestId("terminal-status").textContent).toContain("终端已就绪"),

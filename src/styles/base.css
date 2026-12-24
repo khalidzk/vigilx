@@ -32,7 +32,7 @@ body {
 
 .app-shell {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr) 300px;
+  grid-template-columns: 48px 280px minmax(0, 1fr) 300px;
   grid-template-rows: minmax(0, 1fr) auto;
   height: 100%;
   overflow: hidden;
@@ -49,7 +49,7 @@ body {
 
 .app-panel.host-panel {
   grid-row: 1;
-  grid-column: 1;
+  grid-column: 2;
   border-right: 1px solid var(--border-subtle);
 }
 
@@ -107,13 +107,13 @@ body {
 
 .app-panel.monitor-panel {
   grid-row: 1;
-  grid-column: 3;
+  grid-column: 4;
   border-left: 1px solid var(--border-subtle);
 }
 
 .app-session {
   grid-row: 1;
-  grid-column: 2;
+  grid-column: 3;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -156,7 +156,7 @@ body {
 }
 
 .app-statusbar {
-  grid-column: 1 / -1;
+  grid-column: 2 / -1;
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -315,6 +315,262 @@ body {
 
 .icon-btn.danger:hover {
   color: var(--status-danger);
+}
+
+/* ===== M1 S2 · 工作台外壳 ===== */
+.icon-rail {
+  grid-row: 1 / -1;
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) 0;
+  background: var(--surface-panel);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.icon-rail-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rail-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.rail-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.rail-btn.active {
+  background: var(--surface-hover);
+  color: var(--accent);
+}
+
+.workspace-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 0 var(--space-2);
+}
+
+.workspace-tab-row,
+.session-tab-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.workspace-tab,
+.session-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  border-bottom: 0;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.workspace-tab.active,
+.session-tab.active {
+  border-top: 2px solid var(--accent);
+  background: var(--surface-panel2);
+}
+
+.workspace-tab-name {
+  max-width: 160px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--text-muted);
+}
+
+.session-dot.online {
+  background: var(--status-success);
+}
+
+.tab-close {
+  color: var(--text-muted);
+}
+
+.tab-close:hover {
+  color: var(--text-primary);
+}
+
+.tab-add {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 2px;
+}
+
+.tab-add:hover {
+  color: var(--text-primary);
+}
+
+.session-hint {
+  color: var(--text-muted);
+  font-size: 11px;
+  margin-left: var(--space-2);
+}
+
+.terminal-area {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.terminal-area .terminal-placeholder {
+  flex: 1;
+}
+
+.command-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.command-bar-left,
+.command-bar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.command-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 10px;
+  cursor: pointer;
+}
+
+.command-chip:hover {
+  background: var(--surface-hover);
+}
+
+.command-chip .prompt {
+  color: var(--text-muted);
+}
+
+/* ===== M1 S3 预留 · 监控卡片 ===== */
+.monitor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-2);
+}
+
+.monitor-title {
+  font-weight: 600;
+}
+
+.monitor-range {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.monitor-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  padding: var(--space-2);
+  margin-bottom: var(--space-2);
+  min-width: 0;
+}
+
+.monitor-card-head,
+.monitor-host-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+}
+
+.monitor-card-head span:first-child,
+.monitor-meta dt {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.monitor-badge {
+  color: var(--status-success);
+  font-size: 11px;
+}
+
+.monitor-value {
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.monitor-meta {
+  margin: var(--space-1) 0 0;
+  display: grid;
+  gap: 2px;
+}
+
+.monitor-meta > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.monitor-meta dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.monitor-sparkline {
+  height: 28px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.monitor-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  overflow: hidden;
 }
 
 .host-create-group {
