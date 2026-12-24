@@ -1,6 +1,6 @@
 [package]
 name = "vigilx-core"
-version = "0.0.1"
+version = "0.1.0"
 description = "VigilX 核心逻辑：错误模型、监控协议与解析（无 Tauri 依赖，可独立测试）"
 authors = ["khalidzk"]
 license = "LicenseRef-MITNC-1.0"

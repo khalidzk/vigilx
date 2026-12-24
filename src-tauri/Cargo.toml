@@ -1,6 +1,6 @@
 [package]
 name = "vigilx"
-version = "0.0.1"
+version = "0.1.0"
 description = "VigilX（值守）— 跨端 AI 运维工作台"
 authors = ["khalidzk"]
 license = "LicenseRef-MITNC-1.0"
