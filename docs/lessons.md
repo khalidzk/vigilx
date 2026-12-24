@@ -101,3 +101,25 @@ Seen 1× (2026-12-23)。
 教训写进本文件只是记事。没有执行点（嵌进固定流程的脚本 / 钩子 / CI 步骤）的教训，会在下一次同类操作时被原样绕过——`security-reviewed` 标签失败三次就是证据（记录在案、工具在库、流程没接）。
 规则：写教训时必须同时写「执行点」；没有执行点的标记为"仅提示"，并尽快给出机械化方案。
 Seen 1× (2026-12-23)。
+
+## 16. 多 workflow 监听同一 push ≠ 重复执行
+
+`All workflows` 里同一条 commit 出现两条 run（CI 和 E2E native）不是重复触发，而是两个独立 workflow 都监听了 `push: main`；它们的 `#34` 是各自的 run 编号。正确解法是按事件在 job 级分流，而不是删 workflow。
+执行点：`.github/workflows/e2e-native.yml` 的 `windows-native` 加 `if: github.event_name != 'push'`（PR / 手动才跑，push main 只保留 `linux-native`）；验证 run 51290548522、51292295763：`linux-native: success / windows-native: skipped`。
+Seen 1× (2026-12-23)。
+
+## 17. macOS runner 排队是行业常态，不是配置错误
+
+GitHub 托管 macOS runner 高峰期排队 15–60 分钟是常态（magpie 同样用 `macos-latest` + `macos-15-intel` 双矩阵高频发版，也记录过 macOS job 等待 60+ 分钟）。不要因此反复改配置；M0 Edge 先移除 macOS，M1 再按双矩阵加回并接受排队。
+执行点：`.github/workflows/release-edge.yml` 已注释 M1 双矩阵计划（`macos-latest` arm64 + `macos-15-intel` x86_64，timeout ≥ 45min）；M1 milestone 落地时按此执行。
+Seen 1× (2026-12-23)。
+
+## 18. CLI 壳的远端复检必须依赖齐全、字段合法、标签去重
+
+`pr-create` 这类"创建后立刻复检"的 CLI 壳，三种真实故障：缺 `ghJson` / `validatePrTrace` 定义、请求了 `gh pr view --json` 里不存在的 `authorAssociation` 字段（要用 `gh api .../pulls/<n>` 的 `author_association`）、敏感路径自动加标签 + 显式传参导致重复标签让 `gh` 更新失败。这类故障的特征是"PR 已创建但命令报错"，极具误导性。
+执行点：`scripts/dev/pr-create.mjs` 的 `verifyCreatedPr` + `scripts/dev/pr-create.test.mjs` 单测；PR 创建只走 `scripts/dev/pr-create.mjs` 唯一入口。Seen 2× (2026-12-23)。
+
+## 19. 上游资源下载瞬时故障：先探测再重跑，不要先改流水线
+
+Edge 发版 Linux AppImage 曾因 Tauri 下载 `AppRun-x86_64` HTTP 500 失败（瞬时故障，非配置错误）。规则：先探测上游 URL 是否恢复，再 `gh run rerun <run_id> --failed` 重跑失败 job；不要立即改 workflow 或降级产物。
+执行点：runbook（本条即操作步骤）；若同类失败再次出现，把「探测 → 重跑」固化成脚本并在此更新执行点。Seen 1× (2026-12-23)。
