@@ -12,7 +12,7 @@
     "primary": { "$value": "#d7dde6" },
     "muted": { "$value": "#8b98a9" }
   },
-  "accent": { "$value": "{color.blue.500}" },
+  "accent": { "$value": "#316dca" },
   "status": {
     "success": { "$value": "#3fb950" },
     "warn": { "$value": "#d29922" },

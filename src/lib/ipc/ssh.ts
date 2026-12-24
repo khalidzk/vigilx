@@ -9,7 +9,7 @@ import { invokeCommand } from "./client";
 
 export type { ConnectRequest, ConnectResult, PtyOpened, SshClosedEvent, SshExecResult, SshOutputEvent };
 
-export type AuthKind = "password" | "keyboard-interactive" | "key";
+export type AuthKind = "password" | "keyboard-interactive" | "key" | "agent";
 
 export function connectSsh(request: ConnectRequest): Promise<ConnectResult> {
   return invokeCommand<ConnectResult>("connect_ssh", { request });

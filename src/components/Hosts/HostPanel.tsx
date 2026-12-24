@@ -4,12 +4,15 @@ import { useI18n } from "../../lib/i18n";
 import type { ConnectRequest } from "../../lib/ipc/ssh";
 import type { HostGroup, HostRecord } from "../../lib/hosts/model";
 import HostTree from "./HostTree";
+import { ImportIcon, PlusIcon } from "./icons";
 
 interface HostPanelProps {
   disabled?: boolean;
   busy?: boolean;
   hostsError?: string | null;
   connectError?: string | null;
+  importing?: boolean;
+  onImportSshConfig: () => void;
   groups: HostGroup[];
   hosts: HostRecord[];
   selectedHostId?: string | null;
@@ -45,7 +48,35 @@ const HostPanel: Component<HostPanelProps> = (props) => {
   return (
     <section class="host-panel-root">
       <header class="host-panel-head">
-        <h2>{t("shell.hosts.title")}</h2>
+        <Show
+          when={props.hosts.find((candidate) => candidate.id === props.selectedHostId)}
+          fallback={<span class="host-crumb">{t("shell.hosts.title")}</span>}
+        >
+          {(selected) => <span class="host-crumb">{`${t("shell.hosts.title")} / ${selected.name}`}</span>}
+        </Show>
+        <span class="host-panel-actions">
+          <button
+            aria-label={t("hosts.import")}
+            class="icon-btn"
+            disabled={props.importing}
+            title={t("hosts.import")}
+            type="button"
+            onClick={() => props.onImportSshConfig()}
+          >
+            <ImportIcon />
+          </button>
+          <Show when={props.hosts.length > 0 || props.groups.length > 0}>
+            <button
+              aria-label={t("hosts.add")}
+              class="icon-btn"
+              title={t("hosts.add")}
+              type="button"
+              onClick={() => props.onAddHostToGroup(null)}
+            >
+              <PlusIcon />
+            </button>
+          </Show>
+        </span>
         <Show when={props.hostsError}>
           <span class="hosts-load-error" title={props.hostsError ?? undefined}>!</span>
         </Show>

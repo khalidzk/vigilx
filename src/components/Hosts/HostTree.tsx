@@ -45,6 +45,7 @@ const HostTree: Component<HostTreeProps> = (props) => {
                   <FolderIcon />
                   <span class="host-group-name">{group.name}</span>
                 </button>
+                <span class="host-count">{hostsOf(group.id).length}</span>
                 <span class="host-row-actions">
                   <button
                     aria-label={t("hosts.add")}
@@ -116,6 +117,7 @@ const HostTree: Component<HostTreeProps> = (props) => {
                 <FolderIcon />
                 <span class="host-group-name">{t("hosts.group.ungrouped")}</span>
               </button>
+                <span class="host-count">{hostsOf(null).length}</span>
               <span class="host-row-actions">
                 <button
                   aria-label={t("hosts.add")}

@@ -1,5 +1,4 @@
-/** agent 认证在 S1b（跳板 / 代理）接入；当前仅密码与私钥。 */
-export type AuthKind = "password" | "key";
+export type AuthKind = "password" | "key" | "agent";
 export type ProxyKind = "socks5" | "http";
 
 export interface HostGroup {

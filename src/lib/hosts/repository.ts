@@ -58,21 +58,27 @@ export function createHostsRepository(
     async deleteGroup(id) {
       (await database()).deleteGroup(id);
     },
-    /** 新建主机；密码 / 口令必填并写入 keyring（credentialRef = host id）。 */
+    /** 新建主机：password 必填写入 keyring；key 可无口令；agent 不用凭据。 */
     async createHost(record, secret) {
       const db = await database();
-      if (secret.trim()) {
+      if (record.authKind === "agent") {
+        record.credentialRef = null;
+      } else if (secret.trim()) {
         await credentials.set(record.id, secret);
         record.credentialRef = record.id;
+      } else if (record.authKind === "key") {
+        record.credentialRef = null;
       } else {
-        throw new Error("credential.missing");
+        throw new Error("hosts.error.secretRequired");
       }
       await db.createHost(record);
     },
     /** 编辑主机；secret 为 null 表示保留原凭据。 */
     async updateHost(record, secret) {
       const db = await database();
-      if (secret !== null && secret.trim()) {
+      if (record.authKind === "agent") {
+        record.credentialRef = null;
+      } else if (secret !== null && secret.trim()) {
         await credentials.set(record.id, secret);
         record.credentialRef = record.id;
       } else if (!record.credentialRef && record.authKind === "key") {

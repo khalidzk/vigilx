@@ -74,3 +74,12 @@ export function CloseIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function ImportIcon(props: IconProps) {
+  return (
+    <svg {...base(props.size ?? 14, props.class)}>
+      <path d="M12 3v10M8 9l4 4 4-4" />
+      <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+    </svg>
+  );
+}
