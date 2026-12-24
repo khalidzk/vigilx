@@ -1,21 +1,21 @@
 {
   "surface": {
-    "0": { "$value": "{color.slate.50}" },
+    "0": { "$value": "#f5f6f8" },
     "panel": { "$value": "#ffffff" },
-    "panel2": { "$value": "{color.slate.100}" },
-    "hover": { "$value": "{color.slate.200}" }
+    "panel2": { "$value": "#f6f7f9" },
+    "hover": { "$value": "#eef1f4" }
   },
   "border": {
-    "subtle": { "$value": "{color.slate.200}" }
+    "subtle": { "$value": "#d8dee5" }
   },
   "text": {
-    "primary": { "$value": "{color.slate.950}" },
-    "muted": { "$value": "{color.slate.500}" }
+    "primary": { "$value": "#1f2328" },
+    "muted": { "$value": "#59606b" }
   },
-  "accent": { "$value": "{color.blue.600}" },
+  "accent": { "$value": "#2563eb" },
   "status": {
-    "success": { "$value": "{color.emerald.600}" },
-    "warn": { "$value": "{color.amber.600}" },
-    "danger": { "$value": "{color.red.600}" }
+    "success": { "$value": "#1a7f37" },
+    "warn": { "$value": "#9a6700" },
+    "danger": { "$value": "#cf222e" }
   }
 }

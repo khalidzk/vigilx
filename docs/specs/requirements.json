@@ -36,7 +36,7 @@
     { "id": "PRD-AI-009", "title": "上下文导出", "milestone": "M2", "priority": "P1", "status": "pending", "release": "0.2" },
     { "id": "PRD-AUD-001", "title": "append-only 审计", "milestone": "M1", "priority": "P0", "status": "pending", "release": "0.1" },
     { "id": "PRD-AUD-002", "title": "文件动作审计", "milestone": "M1", "priority": "P0", "status": "pending", "release": "0.1" },
-    { "id": "PRD-HOST-001", "title": "主机树", "milestone": "M1", "priority": "P0", "status": "pending", "release": "0.1" },
+    { "id": "PRD-HOST-001", "title": "主机树", "milestone": "M1", "priority": "P0", "status": "implemented", "release": "0.1", "spec": "docs/specs/0005-m1-workbench.md", "plan": "docs/plans/2026-12-24-m1-workbench.md", "verification": ["pnpm test -- src/components/Hosts", "pnpm e2e:browser", "pnpm e2e:native"], "tests": ["src/components/Hosts/HostTree.test.tsx", "src/lib/hosts/repository.test.ts"], "code": ["src/components/Hosts/HostTree.tsx", "src/lib/hosts/repository.ts", "src-tauri/src/storage.rs", "src-tauri/src/commands/credentials.rs"], "evidence": ["2026-12-24 local: 主机树 + SQLite(groups/hosts) + keyring 凭据命令；131 前端用例 / 18 Rust 用例全绿；browser E2E + Windows native E2E 通过"] },
     { "id": "PRD-HOST-002", "title": "认证方式", "milestone": "M1", "priority": "P0", "status": "pending", "release": "0.1" },
     { "id": "PRD-HOST-003", "title": "跳板与代理", "milestone": "M1", "priority": "P0", "status": "pending", "release": "0.1" },
     { "id": "PRD-HOST-004", "title": "导入 SSH 配置", "milestone": "M1", "priority": "P0", "status": "pending", "release": "0.1" },

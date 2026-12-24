@@ -25,17 +25,17 @@
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 10px;
-  --surface-0: #0b1220;
-  --surface-panel: #101a2c;
-  --surface-panel2: #152238;
-  --surface-hover: #1e293b;
-  --border-subtle: #1f2d45;
-  --text-primary: #e6edf7;
-  --text-muted: #8b9bb4;
+  --surface-0: #0e1116;
+  --surface-panel: #141920;
+  --surface-panel2: #1a212b;
+  --surface-hover: #1d252f;
+  --border-subtle: #242e3a;
+  --text-primary: #d7dde6;
+  --text-muted: #8b98a9;
   --accent: #3b82f6;
-  --status-success: #22c55e;
-  --status-warn: #f59e0b;
-  --status-danger: #ef4444;
+  --status-success: #3fb950;
+  --status-warn: #d29922;
+  --status-danger: #f85149;
 }
 [data-theme="dark"] {
   --color-slate-50: #f8fafc;
@@ -63,17 +63,17 @@
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 10px;
-  --surface-0: #0b1220;
-  --surface-panel: #101a2c;
-  --surface-panel2: #152238;
-  --surface-hover: #1e293b;
-  --border-subtle: #1f2d45;
-  --text-primary: #e6edf7;
-  --text-muted: #8b9bb4;
+  --surface-0: #0e1116;
+  --surface-panel: #141920;
+  --surface-panel2: #1a212b;
+  --surface-hover: #1d252f;
+  --border-subtle: #242e3a;
+  --text-primary: #d7dde6;
+  --text-muted: #8b98a9;
   --accent: #3b82f6;
-  --status-success: #22c55e;
-  --status-warn: #f59e0b;
-  --status-danger: #ef4444;
+  --status-success: #3fb950;
+  --status-warn: #d29922;
+  --status-danger: #f85149;
 }
 [data-theme="light"] {
   --color-slate-50: #f8fafc;
@@ -101,15 +101,15 @@
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 10px;
-  --surface-0: #f8fafc;
+  --surface-0: #f5f6f8;
   --surface-panel: #ffffff;
-  --surface-panel2: #f1f5f9;
-  --surface-hover: #e2e8f0;
-  --border-subtle: #e2e8f0;
-  --text-primary: #0b1220;
-  --text-muted: #64748b;
+  --surface-panel2: #f6f7f9;
+  --surface-hover: #eef1f4;
+  --border-subtle: #d8dee5;
+  --text-primary: #1f2328;
+  --text-muted: #59606b;
   --accent: #2563eb;
-  --status-success: #16a34a;
-  --status-warn: #d97706;
-  --status-danger: #dc2626;
+  --status-success: #1a7f37;
+  --status-warn: #9a6700;
+  --status-danger: #cf222e;
 }

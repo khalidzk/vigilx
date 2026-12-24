@@ -1,8 +1,10 @@
 pub mod commands;
+pub mod credentials;
 pub mod ipc;
 pub mod sessions;
 pub mod ssh_sessions;
 pub mod state;
+pub mod storage;
 pub mod updater;
 
 pub use vigilx_core::error;
@@ -15,6 +17,7 @@ use tokio::sync::Mutex;
 
 use vigilx_core::ssh::known_hosts::KnownHosts;
 
+use crate::credentials::{CredentialState, KeyringCredentialStore};
 use crate::monitor::ring_buffer::DEFAULT_CAPACITY;
 use crate::state::AppState;
 
@@ -22,6 +25,11 @@ use crate::state::AppState;
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(
+            tauri_plugin_sql::Builder::default()
+                .add_migrations(storage::DATABASE_URL, storage::migrations())
+                .build(),
+        )
         .setup(|app| {
             let known_hosts_dir = app.path().app_local_data_dir()?.join("ssh");
             let known_hosts_path = known_hosts_dir.join("known_hosts.json");
@@ -29,6 +37,7 @@ pub fn run() {
                 &known_hosts_path,
             )?)));
             app.manage(AppState::new(DEFAULT_CAPACITY)?);
+            app.manage(CredentialState::new(Arc::new(KeyringCredentialStore)));
             app.manage(ssh_sessions::SshSessions {
                 registry: Arc::new(registry),
                 known_hosts_path,
@@ -51,6 +60,9 @@ pub fn run() {
             commands::ssh::resize_pty,
             commands::ssh::close_pty,
             commands::ssh::close_session,
+            commands::credentials::credential_set,
+            commands::credentials::credential_get,
+            commands::credentials::credential_delete,
         ])
         .run(tauri::generate_context!())
     {

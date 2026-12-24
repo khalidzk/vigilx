@@ -22,7 +22,16 @@ describe("HostPanel", () => {
   it("collects a password connection request for the local development target", async () => {
     const { getByLabelText, getByRole } = render(() => (
       <I18nProvider i18n={i18n}>
-        <HostPanel onSubmit={onSubmit} />
+        <HostPanel
+          groups={[]}
+          hosts={[]}
+          onAddHostToGroup={vi.fn()}
+          onCreateGroup={vi.fn()}
+          onDeleteHost={vi.fn()}
+          onEditHost={vi.fn()}
+          onQuickConnect={onSubmit}
+          onSelectHost={vi.fn()}
+        />
       </I18nProvider>
     ));
 
