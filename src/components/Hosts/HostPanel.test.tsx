@@ -51,6 +51,10 @@ describe("HostPanel", () => {
       port: 2222,
       secret: devSecret,
       user: "vigilx",
+      proxyKind: null,
+      proxyAddress: null,
+      proxyPort: null,
+      jumpHosts: [],
     });
   });
 });

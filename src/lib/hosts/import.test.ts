@@ -29,6 +29,10 @@ describe("mapSshConfigEntries", () => {
       authKind: "key",
       secret: null,
       keyPath: "~/.ssh/id_ed25519",
+      jumpHostId: null,
+      proxyKind: null,
+      proxyAddress: null,
+      proxyPort: null,
     });
   });
 

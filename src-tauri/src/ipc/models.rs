@@ -9,11 +9,30 @@ pub struct ConnectRequest {
     pub host: String,
     pub port: u16,
     pub user: String,
-    /// `password` | `keyboard-interactive` | `key`
+    /// `password` | `keyboard-interactive` | `key` | `agent`
     pub auth_kind: String,
     /// 密码（password / keyboard-interactive）或私钥口令（key）
     pub secret: Option<String>,
     /// 私钥路径（key）
+    pub key_path: Option<String>,
+    /// SOCKS5 / HTTP CONNECT 代理（可选；当前支持无认证）
+    pub proxy_kind: Option<String>,
+    pub proxy_address: Option<String>,
+    pub proxy_port: Option<u16>,
+    /// 跳板链，按"离客户端最近 → 离目标最近"排序
+    pub jump_hosts: Vec<ConnectHop>,
+}
+
+/// 跳板链的一跳。
+#[derive(Clone, Debug, Deserialize, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub struct ConnectHop {
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub auth_kind: String,
+    pub secret: Option<String>,
     pub key_path: Option<String>,
 }
 

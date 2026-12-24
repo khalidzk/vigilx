@@ -13,6 +13,10 @@ const base = {
   authKind: "password" as const,
   secret: PLACEHOLDER,
   keyPath: null,
+  jumpHostId: null,
+  proxyKind: null,
+  proxyAddress: null,
+  proxyPort: null,
 };
 
 describe("validateHostInput", () => {

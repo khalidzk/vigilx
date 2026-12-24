@@ -6,6 +6,8 @@ use russh::client;
 use russh::keys::agent::client::AgentClient;
 use russh::keys::PrivateKeyWithHashAlg;
 use russh::ChannelMsg;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::TcpStream;
 use tokio::sync::Mutex;
 
 use crate::error::{
@@ -14,6 +16,7 @@ use crate::error::{
 };
 use crate::ssh::client::{host_key_changed_error, Client, HostKeyVerdict};
 use crate::ssh::known_hosts::KnownHosts;
+use crate::ssh::proxy::{connect_via_proxy, ProxyConfig};
 
 #[derive(Clone)]
 pub enum AuthMethod {
@@ -37,6 +40,8 @@ pub struct ConnectOptions {
     pub connect_timeout_secs: u64,
     /// 单条 exec 超时（秒）
     pub exec_timeout_secs: u64,
+    /// SOCKS5 / HTTP CONNECT 代理（应用到首跳）。
+    pub proxy: Option<ProxyConfig>,
 }
 
 impl std::fmt::Debug for AuthMethod {
@@ -77,8 +82,18 @@ impl std::fmt::Debug for ConnectOptions {
             .field("auth", &self.auth)
             .field("connect_timeout_secs", &self.connect_timeout_secs)
             .field("exec_timeout_secs", &self.exec_timeout_secs)
+            .field("proxy", &self.proxy)
             .finish()
     }
+}
+
+/// 跳板链的一跳；每一跳独立认证与主机密钥校验。
+#[derive(Clone)]
+pub struct JumpHop {
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub auth: AuthMethod,
 }
 
 /// 一次 exec 的结果（core 层不做 TS 导出，由 app 层转换为 IPC payload）。
@@ -97,6 +112,8 @@ pub struct SshSession {
     pub user: String,
     exec_timeout_secs: u64,
     pub known_hosts: Arc<Mutex<KnownHosts>>,
+    /// 保持跳板会话存活：跳板断开则目标通道断开。
+    jump_sessions: Vec<SshSession>,
 }
 
 impl std::fmt::Debug for SshSession {
@@ -116,6 +133,95 @@ impl SshSession {
         options: ConnectOptions,
         known_hosts: Arc<Mutex<KnownHosts>>,
     ) -> Result<Self, VigilxError> {
+        let stream = match &options.proxy {
+            Some(proxy) => connect_via_proxy(proxy, &options.host, options.port).await?,
+            None => TcpStream::connect((options.host.as_str(), options.port))
+                .await
+                .map_err(|error| {
+                    VigilxError::coded(
+                        CODE_SSH_CONNECT_FAILED,
+                        format!("{}:{}: {error}", options.host, options.port),
+                    )
+                })?,
+        };
+        Self::connect_stream(stream, options, known_hosts, Vec::new()).await
+    }
+
+    /// 通过跳板链连接目标（链上每一跳独立认证 / 主机密钥校验；目标经最后一跳 direct-tcpip）。
+    pub async fn connect_via_jump(
+        hops: Vec<JumpHop>,
+        options: ConnectOptions,
+        known_hosts: Arc<Mutex<KnownHosts>>,
+    ) -> Result<Self, VigilxError> {
+        if hops.is_empty() {
+            return Self::connect(options, known_hosts).await;
+        }
+        let per_hop_options = |hop: &JumpHop| ConnectOptions {
+            host: hop.host.clone(),
+            port: hop.port,
+            user: hop.user.clone(),
+            auth: hop.auth.clone(),
+            connect_timeout_secs: options.connect_timeout_secs,
+            exec_timeout_secs: options.exec_timeout_secs,
+            proxy: options.proxy.clone(),
+        };
+        let mut jump_sessions = Vec::new();
+        let mut current = Self::connect(per_hop_options(&hops[0]), known_hosts.clone()).await?;
+        for hop in &hops[1..] {
+            let channel = current
+                .handle
+                .channel_open_direct_tcpip(hop.host.clone(), hop.port as u32, "127.0.0.1", 0)
+                .await
+                .map_err(|error| {
+                    VigilxError::coded(
+                        CODE_SSH_CHANNEL_FAILED,
+                        format!("direct-tcpip to {}:{}: {error}", hop.host, hop.port),
+                    )
+                })?;
+            let stream = channel.into_stream();
+            let next = Self::connect_stream(
+                stream,
+                per_hop_options(hop),
+                known_hosts.clone(),
+                Vec::new(),
+            )
+            .await?;
+            jump_sessions.push(current);
+            current = next;
+        }
+        let channel = current
+            .handle
+            .channel_open_direct_tcpip(options.host.clone(), options.port as u32, "127.0.0.1", 0)
+            .await
+            .map_err(|error| {
+                VigilxError::coded(
+                    CODE_SSH_CHANNEL_FAILED,
+                    format!(
+                        "direct-tcpip to {}:{} via jump chain: {error}",
+                        options.host, options.port
+                    ),
+                )
+            })?;
+        let stream = channel.into_stream();
+        jump_sessions.push(current);
+        Self::connect_stream(stream, options, known_hosts, jump_sessions).await
+    }
+
+    /// 查看跳板链（诊断 / 状态展示用）。
+    pub fn jump_sessions(&self) -> &[SshSession] {
+        &self.jump_sessions
+    }
+
+    /// 在任意已建立的流上建立 SSH 会话（direct / jump 通道 / 代理统一入口）。
+    pub async fn connect_stream<S>(
+        stream: S,
+        options: ConnectOptions,
+        known_hosts: Arc<Mutex<KnownHosts>>,
+        jump_sessions: Vec<SshSession>,
+    ) -> Result<Self, VigilxError>
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
         let verdict = Arc::new(Mutex::new(None));
         let handler = Client {
             host: options.host.clone(),
@@ -132,9 +238,8 @@ impl SshSession {
         let host = options.host.clone();
         let port = options.port;
         let user = options.user.clone();
-        let address = (host.clone(), port);
         let connect = async {
-            let handle = match client::connect(Arc::new(config), address, handler).await {
+            let handle = match client::connect_stream(Arc::new(config), stream, handler).await {
                 Ok(handle) => handle,
                 Err(error) => {
                     // 主机密钥变更时 russh 以连接失败返回；优先按变更报告，而不是笼统的连接失败。
@@ -167,6 +272,7 @@ impl SshSession {
                 user: user.clone(),
                 exec_timeout_secs: options.exec_timeout_secs,
                 known_hosts: known_hosts.clone(),
+                jump_sessions,
             };
             session.authenticate(&options.auth).await?;
             Ok::<Self, VigilxError>(session)
@@ -377,6 +483,7 @@ mod tests {
             auth: AuthMethod::Password("placeholder-secret".into()),
             connect_timeout_secs: 1,
             exec_timeout_secs: 1,
+            proxy: None,
         };
         let text = format!("{options:?}");
         assert!(

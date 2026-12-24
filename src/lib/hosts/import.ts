@@ -28,6 +28,10 @@ export function mapSshConfigEntries(entries: SshConfigEntry[]): ImportOutcome {
       authKind: entry.identityFile ? "key" : "agent",
       secret: null,
       keyPath: entry.identityFile,
+      jumpHostId: null,
+      proxyKind: null,
+      proxyAddress: null,
+      proxyPort: null,
     });
   }
   return { inputs, skipped };

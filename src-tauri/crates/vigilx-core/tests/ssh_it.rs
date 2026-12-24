@@ -44,6 +44,7 @@ fn options(port: u16, auth: AuthMethod) -> ConnectOptions {
         auth,
         connect_timeout_secs: 10,
         exec_timeout_secs: 30,
+        proxy: None,
     }
 }
 
