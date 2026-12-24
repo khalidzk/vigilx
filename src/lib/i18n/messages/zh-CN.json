@@ -124,5 +124,6 @@
   "monitor.normal": "正常",
   "monitor.memory": "内存使用",
   "monitor.disk": "磁盘",
-  "monitor.network": "网络流量"
+  "monitor.network": "网络流量",
+  "monitor.degraded": "降级探针：{probes}"
 }

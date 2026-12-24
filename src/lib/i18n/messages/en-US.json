@@ -124,5 +124,6 @@
   "monitor.normal": "normal",
   "monitor.memory": "Memory",
   "monitor.disk": "Disk",
-  "monitor.network": "Network"
+  "monitor.network": "Network",
+  "monitor.degraded": "Degraded probes: {probes}"
 }
