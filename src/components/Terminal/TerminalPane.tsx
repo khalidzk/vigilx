@@ -166,6 +166,15 @@ function startTerminalSession(options: TerminalSessionOptions): TerminalSession 
     void backend.writePty(channelId, data);
   });
 
+  // 命令条（AppShell）把要执行的命令广播到窗口级事件，这里写入当前 PTY。
+  const handleWorkbenchCommand = (event: Event) => {
+    const command = (event as CustomEvent<string>).detail;
+    if (channelId === null || disposed || typeof command !== "string") return;
+    terminal.input(`${command}\r`);
+  };
+  window.addEventListener("vigilx:command", handleWorkbenchCommand);
+  unlisteners.push(() => window.removeEventListener("vigilx:command", handleWorkbenchCommand));
+
   options.onStatusChange("connecting");
   void (async () => {
     const [unlistenOutput, unlistenClosed] = await Promise.all([
