@@ -62,7 +62,6 @@
   "hosts.group.ungrouped": "Ungrouped",
   "hosts.edit": "Edit",
   "hosts.delete": "Delete",
-  "hosts.quickConnect": "Quick connect",
   "hosts.import": "Import SSH config",
   "hosts.imported": "Imported {imported} host(s), skipped {skipped}",
   "hosts.loadFailed": "Failed to load hosts",

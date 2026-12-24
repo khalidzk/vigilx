@@ -1,15 +1,15 @@
 {
   "surface": {
-    "0": { "$value": "#0e1116" },
-    "panel": { "$value": "#141920" },
-    "panel2": { "$value": "#1a212b" },
-    "hover": { "$value": "#1d252f" }
+    "0": { "$value": "#0f1116" },
+    "panel": { "$value": "#151a21" },
+    "panel2": { "$value": "#1b222b" },
+    "hover": { "$value": "#1e2733" }
   },
   "border": {
-    "subtle": { "$value": "#242e3a" }
+    "subtle": { "$value": "#252d38" }
   },
   "text": {
-    "primary": { "$value": "#d7dde6" },
+    "primary": { "$value": "#d6dde6" },
     "muted": { "$value": "#8b98a9" }
   },
   "accent": { "$value": "#316dca" },

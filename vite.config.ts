@@ -1,8 +1,20 @@
 import { defineConfig } from "vitest/config";
 import solid from "@solidjs/vite-plugin";
+import path from "node:path";
 
 export default defineConfig({
   plugins: [solid()],
+  resolve: {
+    alias:
+      process.env.VITE_E2E === "1"
+        ? [
+            {
+              find: /^.*\/ipc\/hosts-db$/,
+              replacement: path.resolve("e2e/mocks/hosts-db.ts"),
+            },
+          ]
+        : [],
+  },
   clearScreen: false,
   server: {
     port: 5173,
@@ -22,7 +34,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     // .tmp/ 是临时目录红线（评审扫描副本、参考资料都在这里），测试与覆盖率必须忽略
-    exclude: ["e2e/**", "node_modules/**", "dist/**", ".tmp/**"],
+    exclude: ["e2e/**", "node_modules/**", "dist/**", ".tmp/**", "docs/**"],
     coverage: {
       provider: "v8",
       reporter: ["text", "html", "lcov"],

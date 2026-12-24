@@ -62,7 +62,6 @@
   "hosts.group.ungrouped": "未分组",
   "hosts.edit": "编辑",
   "hosts.delete": "删除",
-  "hosts.quickConnect": "快速连接",
   "hosts.import": "导入 SSH 配置",
   "hosts.imported": "已导入 {imported} 台主机，跳过 {skipped} 条",
   "hosts.loadFailed": "主机列表加载失败",

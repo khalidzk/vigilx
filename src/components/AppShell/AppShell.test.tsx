@@ -7,14 +7,14 @@ import AppShell from "./AppShell";
 describe("AppShell", () => {
   it("renders the three pane layout and terminal in the current locale", async () => {
     const i18n = createI18n("zh-CN");
-    const { getByText, getByTestId, getByLabelText } = render(() => (
+    const { getByText, getByTestId } = render(() => (
       <I18nProvider i18n={i18n}>
         <AppShell activeTheme="dark" />
       </I18nProvider>
     ));
     expect(getByText("主机")).toBeTruthy();
     expect(getByText("监控")).toBeTruthy();
-    expect(getByLabelText("主机地址")).toBeTruthy();
+    expect(getByTestId("host-add")).toBeTruthy();
     await vi.waitFor(() =>
       expect(getByTestId("terminal-status").textContent).toContain("终端已就绪"),
     );

@@ -1,4 +1,4 @@
-import { browser, $ } from "@wdio/globals";
+import { browser, $, $$ } from "@wdio/globals";
 import type {} from "@wdio/tauri-service";
 import assert from "node:assert/strict";
 
@@ -16,9 +16,22 @@ describe("native terminal path", () => {
     const write = await browser.tauri.mock("write_pty");
     await write.mockResolvedValue(undefined);
 
-    await $('[data-testid="host-secret"]').setValue("dev-only-placeholder");
-    await $('button[type="submit"]').click();
+    // 真实流程：新建主机（SQLite）→ 从主机树点击连接
+    await $('button[data-testid="host-add"]').click();
+    await $('[data-testid="host-name"]').setValue("dev-box");
+    await $('[data-testid="dialog-host-address"]').setValue("127.0.0.1");
+    await $('[data-testid="dialog-host-port"]').setValue("2222");
+    await $('[data-testid="dialog-host-user"]').setValue("vigilx");
+    await $('[data-testid="dialog-host-secret"]').setValue("dev-only-placeholder");
+    await $('button[data-testid="host-save"]').click();
+    await browser.waitUntil(async () => (await $$('[data-testid^="host-item-"]')).length > 0);
+    const credential = await browser.tauri.mock("credential_get");
+    await credential.mockResolvedValue("dev-only-placeholder");
+    const hostRows = await $$('[data-testid^="host-item-"]');
+    await hostRows[hostRows.length - 1].click();
 
+    await credential.update();
+    assert.equal(credential.mock.calls.length, 1);
     await connect.update();
     assert.equal(connect.mock.calls.length, 1);
     await browser.waitUntil(
