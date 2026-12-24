@@ -23,6 +23,9 @@ describe("native terminal path", () => {
     await $('[data-testid="dialog-host-port"]').setValue("2222");
     await $('[data-testid="dialog-host-user"]').setValue("vigilx");
     await $('[data-testid="dialog-host-secret"]').setValue("dev-only-placeholder");
+    // Linux CI 无 secret service：保存凭据走 mock，数据库写入仍走真实 SQLite。
+    const credentialSet = await browser.tauri.mock("credential_set");
+    await credentialSet.mockResolvedValue(undefined);
     await $('button[data-testid="host-save"]').click();
     await browser.waitUntil(async () => (await $$('[data-testid^="host-item-"]')).length > 0);
     const credential = await browser.tauri.mock("credential_get");
