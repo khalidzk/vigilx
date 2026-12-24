@@ -2,7 +2,9 @@ import { createRenderEffect, createSignal, lazy, Loading, Show, type Component }
 import { useI18n } from "../../lib/i18n";
 import { describeError } from "../../lib/ipc/errors";
 import { connectSsh, type ConnectRequest } from "../../lib/ipc/ssh";
+import { importSshConfig } from "../../lib/ipc/ssh-config";
 import { hostRepository, resolveConnectRequest } from "../../lib/hosts/repository";
+import { mapSshConfigEntries } from "../../lib/hosts/import";
 import type { HostGroup, HostInput, HostRecord } from "../../lib/hosts/model";
 import HostPanel from "../Hosts/HostPanel";
 import HostFormDialog from "../Hosts/HostFormDialog";
@@ -29,6 +31,7 @@ const AppShell: Component<AppShellProps> = (props) => {
   const [editingHost, setEditingHost] = createSignal<HostRecord | null>(null);
   const [dialogGroupId, setDialogGroupId] = createSignal<string | null>(null);
   const [savingHost, setSavingHost] = createSignal(false);
+  const [importing, setImporting] = createSignal(false);
 
   const refreshHosts = async () => {
     setHostsBusy(true);
@@ -97,6 +100,44 @@ const AppShell: Component<AppShellProps> = (props) => {
     await refreshHosts();
   };
 
+  const importSsh = async () => {
+    if (importing()) return;
+    setImporting(true);
+    try {
+      const entries = await importSshConfig();
+      const { inputs, skipped } = mapSshConfigEntries(entries);
+      const names = new Set(hosts().map((host) => host.name));
+      let imported = 0;
+      for (const input of inputs) {
+        if (names.has(input.name)) continue;
+        const record: HostRecord = {
+          id: crypto.randomUUID(),
+          groupId: input.groupId,
+          name: input.name,
+          address: input.address,
+          port: input.port,
+          user: input.user,
+          authKind: input.authKind,
+          credentialRef: null,
+          keyPath: input.keyPath,
+          jumpHostId: null,
+          proxyKind: null,
+          proxyAddress: null,
+          proxyPort: null,
+          sortOrder: 0,
+        };
+        await hostRepository.createHost(record, input.secret ?? "");
+        imported += 1;
+      }
+      await refreshHosts();
+      window.alert(t("hosts.imported", { imported, skipped: skipped.length + inputs.length - imported }));
+    } catch (caught) {
+      setHostsError(describeError(caught, t, hasMessage));
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const saveHost = async (input: HostInput) => {
     setSavingHost(true);
     try {
@@ -142,11 +183,13 @@ const AppShell: Component<AppShellProps> = (props) => {
           groups={groups()}
           hosts={hosts()}
           hostsError={hostsError()}
+          importing={importing()}
           selectedHostId={selectedHostId()}
           onAddHostToGroup={openCreateHost}
           onCreateGroup={() => void createGroup()}
           onDeleteHost={(record) => void deleteHost(record)}
           onEditHost={openEditHost}
+          onImportSshConfig={() => void importSsh()}
           onQuickConnect={(request) => connectSession(request)}
           onSelectHost={(record) => void connectSaved(record)}
         />

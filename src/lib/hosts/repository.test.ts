@@ -53,6 +53,21 @@ describe("hosts repository", () => {
     expect(db.createHost).toHaveBeenCalledWith(record);
   });
 
+  it("creates key hosts without a passphrase (empty secret)", async () => {
+    const db = fakeDatabase();
+    const credentials = {
+      set: vi.fn(async () => undefined),
+      get: vi.fn(async () => null),
+      delete: vi.fn(async () => undefined),
+    };
+    const repo = createHostsRepository(async () => db, credentials);
+    const record = host({ authKind: "key", keyPath: "/tmp/key", credentialRef: null });
+    await repo.createHost(record, "");
+    expect(credentials.set).not.toHaveBeenCalled();
+    expect(record.credentialRef).toBeNull();
+    expect(db.createHost).toHaveBeenCalledWith(record);
+  });
+
   it("keeps the existing credential when editing with a blank secret", async () => {
     const db = fakeDatabase();
     const credentials = {

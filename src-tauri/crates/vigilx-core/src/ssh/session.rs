@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use russh::client;
+use russh::keys::agent::client::AgentClient;
 use russh::keys::PrivateKeyWithHashAlg;
 use russh::ChannelMsg;
 use tokio::sync::Mutex;
@@ -22,6 +23,8 @@ pub enum AuthMethod {
         path: PathBuf,
         passphrase: Option<String>,
     },
+    /// 使用本机 ssh-agent（OpenSSH agent；Windows 走命名管道，Unix 走 SSH_AUTH_SOCK）。
+    Agent,
 }
 
 #[derive(Clone)]
@@ -49,8 +52,20 @@ impl std::fmt::Debug for AuthMethod {
                 .field("path", path)
                 .field("passphrase", &"<redacted>")
                 .finish(),
+            Self::Agent => f.write_str("Agent"),
         }
     }
+}
+
+#[cfg(unix)]
+async fn connect_agent() -> Result<AgentClient<tokio::net::UnixStream>, russh::keys::Error> {
+    AgentClient::connect_env().await
+}
+
+#[cfg(windows)]
+async fn connect_agent(
+) -> Result<AgentClient<tokio::net::windows::named_pipe::NamedPipeClient>, russh::keys::Error> {
+    AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent").await
 }
 
 impl std::fmt::Debug for ConnectOptions {
@@ -242,6 +257,35 @@ impl SshSession {
                     Ok(())
                 } else {
                     Err(auth_fail(&user, "server rejected the public key"))
+                }
+            }
+            AuthMethod::Agent => {
+                let mut agent = connect_agent()
+                    .await
+                    .map_err(|error| auth_fail(&user, format!("ssh agent: {error}")))?;
+                let identities = agent
+                    .request_identities()
+                    .await
+                    .map_err(|error| auth_fail(&user, format!("ssh agent identities: {error}")))?;
+                let Some(identity) = identities.into_iter().next() else {
+                    return Err(auth_fail(&user, "ssh agent has no identities"));
+                };
+                let key = identity.public_key().into_owned();
+                let hash = self
+                    .handle
+                    .best_supported_rsa_hash()
+                    .await
+                    .map_err(|error| auth_fail(&user, error.to_string()))?
+                    .flatten();
+                let result = self
+                    .handle
+                    .authenticate_publickey_with(user.clone(), key, hash, &mut agent)
+                    .await
+                    .map_err(|error| auth_fail(&user, format!("ssh agent sign: {error}")))?;
+                if result.success() {
+                    Ok(())
+                } else {
+                    Err(auth_fail(&user, "server rejected the agent key"))
                 }
             }
         }

@@ -60,6 +60,7 @@ pub fn run() {
             commands::ssh::resize_pty,
             commands::ssh::close_pty,
             commands::ssh::close_session,
+            commands::ssh_config::import_ssh_config,
             commands::credentials::credential_set,
             commands::credentials::credential_get,
             commands::credentials::credential_delete,

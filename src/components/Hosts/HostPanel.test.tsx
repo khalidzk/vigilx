@@ -25,6 +25,8 @@ describe("HostPanel", () => {
         <HostPanel
           groups={[]}
           hosts={[]}
+          importing={false}
+          onImportSshConfig={vi.fn()}
           onAddHostToGroup={vi.fn()}
           onCreateGroup={vi.fn()}
           onDeleteHost={vi.fn()}

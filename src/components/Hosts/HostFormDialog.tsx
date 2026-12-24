@@ -113,6 +113,7 @@ const HostFormDialog: Component<HostFormDialogProps> = (props) => {
             <select value={authKind()} onChange={(event) => setAuthKind(event.currentTarget.value as HostInput["authKind"])}>
               <option value="password">{t("hosts.form.auth.password")}</option>
               <option value="key">{t("hosts.form.auth.key")}</option>
+                <option value="agent">{t("hosts.form.auth.agent")}</option>
             </select>
           </label>
           <Show when={authKind() === "password"}>

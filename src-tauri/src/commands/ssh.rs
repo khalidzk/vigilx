@@ -26,6 +26,7 @@ fn auth_method(request: &ConnectRequest) -> Result<AuthMethod, VigilxError> {
             path: PathBuf::from(request.key_path.clone().unwrap_or_default()),
             passphrase: request.secret.clone(),
         }),
+        "agent" => Ok(AuthMethod::Agent),
         other => Err(VigilxError::coded(
             CODE_SSH_AUTH_FAILED,
             format!("unknown auth kind: {other}"),
