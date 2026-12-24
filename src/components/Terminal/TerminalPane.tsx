@@ -1,4 +1,4 @@
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { createRenderEffect, createSignal, onCleanup } from "solid-js";
@@ -36,6 +36,26 @@ interface TerminalSession {
 // 容器可能尚未完成布局（懒挂载 / headless 环境）：尺寸测不到时等下一帧再试，而不是直接判失败。
 const DIMENSION_RETRY_FRAMES = 20;
 
+// xterm 配色走同一套 semantic token；浅色主题若沿用 xterm 默认 ANSI 调色板，白字会直接不可读。
+const ANSI_TOKEN_NAMES = [
+  "black",
+  "red",
+  "green",
+  "yellow",
+  "blue",
+  "magenta",
+  "cyan",
+  "white",
+  "brightBlack",
+  "brightRed",
+  "brightGreen",
+  "brightYellow",
+  "brightBlue",
+  "brightMagenta",
+  "brightCyan",
+  "brightWhite",
+] as const;
+
 async function measureDimensions(fitAddon: FitAddon) {
   for (let frame = 0; frame < DIMENSION_RETRY_FRAMES; frame += 1) {
     const dimensions = fitAddon.proposeDimensions();
@@ -56,18 +76,43 @@ function tokenValue(element: HTMLElement, name: string): string {
 
 function startTerminalSession(options: TerminalSessionOptions): TerminalSession {
   const { backend, container, sessionId } = options;
+  let channelId: number | null = null;
+  let disposed = false;
+  const unlisteners: Array<() => void> = [];
   const style = getComputedStyle(container);
+  const themeFromTokens = (): ITheme => {
+    const theme: Record<string, string> = {};
+    const put = (key: string, value: string) => {
+      if (value) theme[key] = value;
+    };
+    put("background", tokenValue(container, "--surface-0"));
+    put("foreground", tokenValue(container, "--text-primary"));
+    put("cursor", tokenValue(container, "--accent"));
+    put("selectionBackground", tokenValue(container, "--surface-hover"));
+    for (const name of ANSI_TOKEN_NAMES) {
+      put(
+        name,
+        tokenValue(
+          container,
+          `--terminal-ansi-${name.replace(/[A-Z]/g, (part) => `-${part.toLowerCase()}`)}`,
+        ),
+      );
+    }
+    return theme as ITheme;
+  };
   const terminal = new Terminal({
     cursorBlink: true,
     fontFamily: tokenValue(container, "--font-mono") || style.fontFamily,
     screenReaderMode: true,
-    theme: {
-      background: tokenValue(container, "--surface-0"),
-      foreground: tokenValue(container, "--text-primary"),
-      cursor: tokenValue(container, "--accent"),
-      selectionBackground: tokenValue(container, "--surface-hover"),
-    },
+    theme: themeFromTokens(),
   });
+  // 主题切换（data-theme 变化）时同步 xterm 配色，避免浅色主题下终端仍是深色。
+  const themeObserver = new MutationObserver(() => terminal.options.theme = themeFromTokens());
+  themeObserver.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme"],
+  });
+  unlisteners.push(() => themeObserver.disconnect());
   const fitAddon = new FitAddon();
   terminal.loadAddon(fitAddon);
   terminal.open(container);
@@ -93,9 +138,6 @@ function startTerminalSession(options: TerminalSessionOptions): TerminalSession 
     options.onRendererChange("builtin");
   }
 
-  let channelId: number | null = null;
-  let disposed = false;
-  const unlisteners: Array<() => void> = [];
   const resizeRemote = () => {
     const dimensions = fitAddon.proposeDimensions();
     if (disposed || channelId === null || !dimensions) return;

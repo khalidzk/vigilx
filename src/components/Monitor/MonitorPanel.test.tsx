@@ -1,0 +1,164 @@
+import { render } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createI18n, I18nProvider } from "../../lib/i18n";
+import { collectMonitor, type MonitorSnapshot } from "../../lib/ipc/monitor";
+import MonitorPanel from "./MonitorPanel";
+
+vi.mock("../../lib/ipc/monitor", () => ({ collectMonitor: vi.fn() }));
+
+const GIB = 1024 ** 3;
+
+function snapshot(overrides: Partial<MonitorSnapshot> = {}): MonitorSnapshot {
+  return {
+    uptimeSeconds: 2 * 86400 + 11 * 3600,
+    bootEpochSeconds: null,
+    cpuModel: "test cpu",
+    cpuCores: 4,
+    memoryTotalBytes: 32 * GIB,
+    memoryUsedBytes: 1.2 * GIB,
+    load1: 0.4,
+    disks: [{ mount: "/", totalBytes: 256 * GIB, usedBytes: 120 * GIB }],
+    interfaces: [{ name: "eth0", rxBytes: 100_000, txBytes: 50_000 }],
+    ports: [],
+    failedServices: ["unit-a.service"],
+    processTop: [],
+    degraded: [],
+    ...overrides,
+  };
+}
+
+function renderPanel(connected = true) {
+  const i18n = createI18n("zh-CN");
+  return render(() => (
+    <I18nProvider i18n={i18n}>
+      <MonitorPanel
+        hostname="dev"
+        address="127.0.0.1:2222"
+        sessionId="s1"
+        connected={connected}
+      />
+    </I18nProvider>
+  ));
+}
+
+describe("MonitorPanel", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+    vi.mocked(collectMonitor).mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("renders memory, disk and uptime from the collected snapshot", async () => {
+    vi.mocked(collectMonitor).mockResolvedValue(snapshot());
+    const { getByTestId, getByText } = renderPanel();
+
+    await vi.waitFor(() =>
+      expect(getByTestId("monitor-memory-percent").textContent).toBe("3.8"),
+    );
+    expect(getByText("1.2 / 32.0 GB")).toBeTruthy();
+    // collect.sh 只给 1 分钟负载：CPU 近似 = min(load1, cores) / cores，0.4 / 4 核 → 10.0%
+    expect(getByTestId("monitor-cpu-percent").textContent).toBe("10.0");
+    expect(getByTestId("monitor-disk-percent").textContent).toBe("46.9");
+    expect(getByText("120.0 / 256.0 GB")).toBeTruthy();
+    expect(getByText("2 天 11 小时")).toBeTruthy();
+    expect(document.querySelector(".monitor-failed")?.textContent).toContain("unit-a.service");
+    expect(vi.mocked(collectMonitor)).toHaveBeenCalledWith("s1");
+  });
+
+  it("keeps network rates at the placeholder until the second sample arrives", async () => {
+    vi.mocked(collectMonitor)
+      .mockResolvedValueOnce(snapshot())
+      .mockResolvedValueOnce(
+        snapshot({ interfaces: [{ name: "eth0", rxBytes: 151_200, txBytes: 55_120 }] }),
+      );
+    const { getByTestId } = renderPanel();
+
+    await vi.waitFor(() =>
+      expect(getByTestId("monitor-network-rate").textContent).toContain("—"),
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.waitFor(() =>
+      expect(getByTestId("monitor-network-rate").textContent).toContain("↓ 10.0 KB/s"),
+    );
+    expect(getByTestId("monitor-network-rate").textContent).toContain("↑ 1.0 KB/s");
+    expect(getByTestId("monitor-network-iface").textContent).toContain("eth0");
+  });
+
+  it("falls back to placeholders when disks or interfaces are missing", async () => {
+    vi.mocked(collectMonitor).mockResolvedValue(snapshot({ disks: [], interfaces: [] }));
+    const { getByTestId } = renderPanel();
+
+    await vi.waitFor(() =>
+      expect(getByTestId("monitor-memory-percent").textContent).toBe("3.8"),
+    );
+    expect(getByTestId("monitor-disk-percent").textContent).toBe("—");
+    expect(getByTestId("monitor-network-rate").textContent).toContain("—");
+  });
+
+  it("does not collect while the session is disconnected", () => {
+    renderPanel(false);
+
+    expect(collectMonitor).not.toHaveBeenCalled();
+  });
+
+  it("lists degraded probes reported by the collector", async () => {
+    vi.mocked(collectMonitor).mockResolvedValue(snapshot({ degraded: ["services", "ss"] }));
+    const { container } = renderPanel();
+
+    await vi.waitFor(() =>
+      expect(container.querySelector(".monitor-degraded")?.textContent).toContain("services, ss"),
+    );
+  });
+
+  it("clears the previous host's data when the session changes", async () => {
+    vi.mocked(collectMonitor)
+      .mockResolvedValueOnce(snapshot())
+      .mockResolvedValueOnce(snapshot({ interfaces: [{ name: "eth0", rxBytes: 151_200, txBytes: 55_120 }] }))
+      .mockResolvedValue(snapshot({ memoryUsedBytes: 8 * GIB, interfaces: [] }));
+    const [sessionId, setSessionId] = createSignal("s1");
+    const i18n = createI18n("zh-CN");
+    const { getByTestId } = render(() => (
+      <I18nProvider i18n={i18n}>
+        <MonitorPanel hostname="dev" address="127.0.0.1:2222" sessionId={sessionId()} connected />
+      </I18nProvider>
+    ));
+    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.waitFor(() =>
+      expect(getByTestId("monitor-network-rate").textContent).toContain("↓ 10.0 KB/s"),
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.waitFor(() =>
+      expect(getByTestId("monitor-net-sparkline").querySelector("svg")).not.toBeNull(),
+    );
+
+    setSessionId("s2");
+    await vi.waitFor(() => expect(collectMonitor).toHaveBeenCalledWith("s2"));
+    await vi.waitFor(() =>
+      expect(getByTestId("monitor-memory-percent").textContent).toBe("25.0"),
+    );
+    expect(getByTestId("monitor-network-rate").textContent).toBe("—");
+    expect(getByTestId("monitor-net-sparkline").querySelector("svg")).toBeNull();
+  });
+
+  it("stops polling and clears the timer when the session disconnects", async () => {
+    vi.mocked(collectMonitor).mockResolvedValue(snapshot());
+    const [connected, setConnected] = createSignal(true);
+    const i18n = createI18n("zh-CN");
+    render(() => (
+      <I18nProvider i18n={i18n}>
+        <MonitorPanel hostname="dev" address="127.0.0.1:2222" sessionId="s1" connected={connected()} />
+      </I18nProvider>
+    ));
+    await vi.waitFor(() => expect(collectMonitor).toHaveBeenCalledTimes(1));
+
+    setConnected(false);
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(collectMonitor).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

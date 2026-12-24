@@ -17,5 +17,25 @@
     "success": { "$value": "#3fb950" },
     "warn": { "$value": "#d29922" },
     "danger": { "$value": "#f85149" }
+  },
+  "terminal": {
+    "ansi": {
+      "black": { "$value": "#484f58" },
+      "red": { "$value": "{status.danger}" },
+      "green": { "$value": "{status.success}" },
+      "yellow": { "$value": "{status.warn}" },
+      "blue": { "$value": "#6cb6ff" },
+      "magenta": { "$value": "#bc8cff" },
+      "cyan": { "$value": "#39c5cf" },
+      "white": { "$value": "#c9d1d9" },
+      "brightBlack": { "$value": "{text.muted}" },
+      "brightRed": { "$value": "#ff7b72" },
+      "brightGreen": { "$value": "#56d364" },
+      "brightYellow": { "$value": "#e3b341" },
+      "brightBlue": { "$value": "#79b8ff" },
+      "brightMagenta": { "$value": "#d2a8ff" },
+      "brightCyan": { "$value": "#56d4dd" },
+      "brightWhite": { "$value": "#ffffff" }
+    }
   }
 }

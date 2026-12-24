@@ -44,6 +44,7 @@ function createBackend(): TestBackend {
 
 describe("TerminalPane", () => {
   let terminal: {
+    options: Record<string, unknown>;
     open: ReturnType<typeof vi.fn>;
     write: ReturnType<typeof vi.fn>;
     resize: ReturnType<typeof vi.fn>;
@@ -69,6 +70,7 @@ describe("TerminalPane", () => {
     dataHandler = undefined;
     keyHandler = undefined;
     terminal = {
+      options: {},
       open: vi.fn(),
       write: vi.fn(),
       resize: vi.fn(),
@@ -103,6 +105,50 @@ describe("TerminalPane", () => {
       return webglAddon;
     });
     backend = createBackend();
+  });
+
+  it("re-reads token colors when the document theme changes", async () => {
+    const tokens: Record<string, string> = {
+      "--surface-0": "dark-surface",
+      "--surface-hover": "dark-hover",
+      "--text-primary": "dark-text",
+      "--accent": "dark-accent",
+      "--font-mono": "monospace",
+      "--terminal-ansi-red": "terminal-red",
+    };
+    const computedStyle = {
+      getPropertyValue: (name: string) => tokens[name] ?? "",
+      fontFamily: "monospace",
+    } as CSSStyleDeclaration;
+    vi.stubGlobal("getComputedStyle", vi.fn(() => computedStyle));
+
+    try {
+      render(() => (
+        <I18nProvider i18n={i18n}>
+          <TerminalPane sessionId="s1" backend={backend} />
+        </I18nProvider>
+      ));
+      await vi.waitFor(() => expect(terminal.open).toHaveBeenCalled());
+      expect(xtermMocks.createTerminal.mock.calls[0][0].theme).toMatchObject({
+        background: "dark-surface",
+        foreground: "dark-text",
+        red: "terminal-red",
+      });
+
+      tokens["--surface-0"] = "light-surface";
+      tokens["--text-primary"] = "light-text";
+      document.documentElement.dataset.theme = "light";
+      await vi.waitFor(() =>
+        expect(terminal.options.theme).toMatchObject({
+          background: "light-surface",
+          foreground: "light-text",
+          red: "terminal-red",
+        }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      delete document.documentElement.dataset.theme;
+    }
   });
 
   it("opens a fitted pty, writes decoded output, and forwards terminal input", async () => {

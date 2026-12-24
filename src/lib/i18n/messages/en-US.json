@@ -16,7 +16,7 @@
   "terminal.status.connected": "Connected",
   "terminal.status.closed": "Disconnected",
   "terminal.status.closedMessage": "Connection closed",
-  "status.m0": "M0 desktop validation",
+  "status.workbench": "M1 workbench",
   "terminal.status.failed": "Connection failed",
   "terminal.renderer.webgl": "WebGL rendering",
   "terminal.renderer.builtin": "Built-in rendering",
@@ -120,10 +120,13 @@
   "monitor.offline": "offline",
   "monitor.address": "Address",
   "monitor.uptime": "Uptime",
+  "monitor.uptime.days": "{days}d {hours}h",
+  "monitor.uptime.hours": "{hours}h {minutes}m",
   "monitor.cpu": "CPU usage",
   "monitor.normal": "normal",
   "monitor.memory": "Memory",
   "monitor.disk": "Disk",
   "monitor.network": "Network",
+  "monitor.failedServices": "Failed services: {services}",
   "monitor.degraded": "Degraded probes: {probes}"
 }
