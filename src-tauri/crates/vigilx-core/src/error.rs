@@ -43,6 +43,8 @@ pub const CODE_SSH_TIMEOUT: &str = "ssh.timeout";
 pub const CODE_SSH_CHANNEL_FAILED: &str = "ssh.channel_failed";
 pub const CODE_SSH_KEY_LOAD_FAILED: &str = "ssh.key_load_failed";
 pub const CODE_SSH_SESSION_NOT_FOUND: &str = "ssh.session_not_found";
+pub const CODE_CREDENTIAL_STORE_FAILED: &str = "credential.store_failed";
+pub const CODE_CREDENTIAL_NOT_FOUND: &str = "credential.not_found";
 
 impl VigilxError {
     /// 稳定错误码；前端 i18n 键 = `error.<code>`。

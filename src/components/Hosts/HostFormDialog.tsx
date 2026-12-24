@@ -1,0 +1,150 @@
+import { createSignal, For, Show } from "solid-js";
+import type { Component } from "solid-js";
+import { useI18n, type MessageKey } from "../../lib/i18n";
+import {
+  validateHostInput,
+  type HostFieldErrors,
+  type HostGroup,
+  type HostInput,
+  type HostRecord,
+} from "../../lib/hosts/model";
+import { CloseIcon } from "./icons";
+
+interface HostFormDialogProps {
+  groups: HostGroup[];
+  editing: HostRecord | null;
+  defaultGroupId?: string | null;
+  busy?: boolean;
+  onSave: (input: HostInput) => Promise<void>;
+  onClose: () => void;
+}
+
+/** 由父级 Show 控制挂载/卸载：每次打开都是新实例，初始值直接取 props。 */
+const HostFormDialog: Component<HostFormDialogProps> = (props) => {
+  const { t } = useI18n();
+  const [name, setName] = createSignal(props.editing?.name ?? "");
+  const [groupId, setGroupId] = createSignal<string | null>(
+    props.editing?.groupId ?? props.defaultGroupId ?? null,
+  );
+  const [address, setAddress] = createSignal(props.editing?.address ?? "");
+  const [port, setPort] = createSignal(props.editing?.port ?? 22);
+  const [user, setUser] = createSignal(props.editing?.user ?? "root");
+  const [authKind, setAuthKind] = createSignal<HostInput["authKind"]>(
+    props.editing?.authKind ?? "password",
+  );
+  const [secret, setSecret] = createSignal("");
+  const [keyPath, setKeyPath] = createSignal(props.editing?.keyPath ?? "");
+  const [errors, setErrors] = createSignal<HostFieldErrors>({});
+  const [saveError, setSaveError] = createSignal<string | null>(null);
+
+  const errorText = (key?: string) => (key ? t(key as MessageKey) : "");
+
+  const submit = async (event: SubmitEvent) => {
+    event.preventDefault();
+    const editing = props.editing;
+    const input: HostInput = {
+      groupId: groupId(),
+      name: name().trim(),
+      address: address().trim(),
+      port: port(),
+      user: user().trim(),
+      authKind: authKind(),
+      // 编辑时留空 = 保留原凭据；新建必须填写
+      secret: editing ? (secret() ? secret() : null) : secret(),
+      keyPath: authKind() === "key" ? keyPath().trim() || null : null,
+    };
+    const nextErrors = validateHostInput(input);
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors);
+      return;
+    }
+    setErrors({});
+    try {
+      await props.onSave(input);
+      props.onClose();
+    } catch {
+      setSaveError(t("hosts.saveFailed"));
+    }
+  };
+
+  return (
+    <div class="dialog-backdrop" data-testid="host-form-dialog">
+      <form class="dialog host-dialog" onSubmit={submit} role="dialog" aria-modal="true">
+        <header class="dialog-head">
+          <h3>{props.editing ? t("hosts.form.title.edit") : t("hosts.form.title.create")}</h3>
+          <button aria-label={t("common.close")} class="icon-btn" type="button" onClick={() => props.onClose()}>
+            <CloseIcon />
+          </button>
+        </header>
+        <div class="dialog-body">
+          <label>
+            <span>{t("hosts.form.name")}</span>
+            <input data-testid="host-name" value={name()} onInput={(event) => { console.error("[dialog] input", event.currentTarget.value); setName(event.currentTarget.value); }} />
+            <Show when={errors().name}><em class="field-error">{errorText(errors().name)}</em></Show>
+          </label>
+          <label>
+            <span>{t("hosts.form.group")}</span>
+            <select value={groupId() ?? ""} onChange={(event) => setGroupId(event.currentTarget.value || null)}>
+              <option value="">{t("hosts.form.group.none")}</option>
+              <For each={props.groups}>
+                {(group) => <option value={group.id}>{group.name}</option>}
+              </For>
+            </select>
+          </label>
+          <div class="dialog-grid">
+            <label>
+              <span>{t("host.address")}</span>
+              <input data-testid="dialog-host-address" value={address()} onInput={(event) => setAddress(event.currentTarget.value)} />
+              <Show when={errors().address}><em class="field-error">{errorText(errors().address)}</em></Show>
+            </label>
+            <label>
+              <span>{t("host.port")}</span>
+              <input inputmode="numeric" max="65535" min="1" type="number" value={port()} onInput={(event) => setPort(Number(event.currentTarget.value))} />
+              <Show when={errors().port}><em class="field-error">{errorText(errors().port)}</em></Show>
+            </label>
+          </div>
+          <label>
+            <span>{t("host.user")}</span>
+            <input value={user()} onInput={(event) => setUser(event.currentTarget.value)} />
+            <Show when={errors().user}><em class="field-error">{errorText(errors().user)}</em></Show>
+          </label>
+          <label>
+            <span>{t("hosts.form.auth")}</span>
+            <select value={authKind()} onChange={(event) => setAuthKind(event.currentTarget.value as HostInput["authKind"])}>
+              <option value="password">{t("hosts.form.auth.password")}</option>
+              <option value="key">{t("hosts.form.auth.key")}</option>
+            </select>
+          </label>
+          <Show when={authKind() === "password"}>
+            <label>
+              <span>{props.editing ? t("hosts.form.password.replace") : t("host.password")}</span>
+              <input autocomplete="new-password" type="password" value={secret()} onInput={(event) => setSecret(event.currentTarget.value)} />
+              <Show when={errors().secret}><em class="field-error">{errorText(errors().secret)}</em></Show>
+            </label>
+          </Show>
+          <Show when={authKind() === "key"}>
+            <label>
+              <span>{t("hosts.form.keyPath")}</span>
+              <input spellcheck={false} value={keyPath()} onInput={(event) => setKeyPath(event.currentTarget.value)} />
+              <Show when={errors().keyPath}><em class="field-error">{errorText(errors().keyPath)}</em></Show>
+            </label>
+            <label>
+              <span>{t("hosts.form.keyPassphrase")}</span>
+              <input autocomplete="new-password" type="password" value={secret()} onInput={(event) => setSecret(event.currentTarget.value)} />
+              <Show when={errors().secret}><em class="field-error">{errorText(errors().secret)}</em></Show>
+            </label>
+          </Show>
+          <Show when={saveError()}>
+            <p class="host-error" role="alert">{saveError()}</p>
+          </Show>
+        </div>
+        <footer class="dialog-foot">
+          <button type="button" onClick={() => props.onClose()}>{t("common.cancel")}</button>
+          <button class="primary" disabled={props.busy} type="submit">{t("common.save")}</button>
+        </footer>
+      </form>
+    </div>
+  );
+};
+
+export default HostFormDialog;
