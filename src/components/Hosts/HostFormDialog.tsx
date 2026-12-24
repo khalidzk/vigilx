@@ -75,7 +75,8 @@ const HostFormDialog: Component<HostFormDialogProps> = (props) => {
     try {
       await props.onSave(input);
       props.onClose();
-    } catch {
+    } catch (caught) {
+      console.error("[host-save] failed", caught);
       setSaveError(t("hosts.saveFailed"));
     }
   };
@@ -162,13 +163,13 @@ const HostFormDialog: Component<HostFormDialogProps> = (props) => {
             </label>
             <label>
               <span>{t("host.port")}</span>
-              <input inputmode="numeric" max="65535" min="1" type="number" value={port()} onInput={(event) => setPort(Number(event.currentTarget.value))} />
+              <input data-testid="dialog-host-port" inputmode="numeric" max="65535" min="1" type="number" value={port()} onInput={(event) => setPort(Number(event.currentTarget.value))} />
               <Show when={errors().port}><em class="field-error">{errorText(errors().port)}</em></Show>
             </label>
           </div>
           <label>
             <span>{t("host.user")}</span>
-            <input value={user()} onInput={(event) => setUser(event.currentTarget.value)} />
+            <input data-testid="dialog-host-user" value={user()} onInput={(event) => setUser(event.currentTarget.value)} />
             <Show when={errors().user}><em class="field-error">{errorText(errors().user)}</em></Show>
           </label>
           <label>
@@ -182,7 +183,7 @@ const HostFormDialog: Component<HostFormDialogProps> = (props) => {
           <Show when={authKind() === "password"}>
             <label>
               <span>{props.editing ? t("hosts.form.password.replace") : t("host.password")}</span>
-              <input autocomplete="new-password" type="password" value={secret()} onInput={(event) => setSecret(event.currentTarget.value)} />
+              <input data-testid="dialog-host-secret" autocomplete="new-password" type="password" value={secret()} onInput={(event) => setSecret(event.currentTarget.value)} />
               <Show when={errors().secret}><em class="field-error">{errorText(errors().secret)}</em></Show>
             </label>
           </Show>
@@ -204,7 +205,7 @@ const HostFormDialog: Component<HostFormDialogProps> = (props) => {
         </div>
         <footer class="dialog-foot">
           <button type="button" onClick={() => props.onClose()}>{t("common.cancel")}</button>
-          <button class="primary" disabled={props.busy} type="submit">{t("common.save")}</button>
+          <button class="primary" data-testid="host-save" disabled={props.busy} type="submit">{t("common.save")}</button>
         </footer>
       </form>
     </div>

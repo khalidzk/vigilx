@@ -7,6 +7,7 @@ export default tseslint.config(
       "dist",
       "coverage",
       "node_modules",
+      "docs",
       "src-tauri/target",
       ".agents",
       ".claude",

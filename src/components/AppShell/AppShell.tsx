@@ -179,7 +179,6 @@ const AppShell: Component<AppShellProps> = (props) => {
         <HostPanel
           busy={hostsBusy()}
           connectError={error()}
-          disabled={connecting()}
           groups={groups()}
           hosts={hosts()}
           hostsError={hostsError()}
@@ -190,7 +189,6 @@ const AppShell: Component<AppShellProps> = (props) => {
           onDeleteHost={(record) => void deleteHost(record)}
           onEditHost={openEditHost}
           onImportSshConfig={() => void importSsh()}
-          onQuickConnect={(request) => connectSession(request)}
           onSelectHost={(record) => void connectSaved(record)}
         />
       </aside>

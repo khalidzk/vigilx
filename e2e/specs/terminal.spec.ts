@@ -3,9 +3,13 @@ import type {} from "@wdio/tauri-service";
 import assert from "node:assert/strict";
 
 describe("terminal browser path", () => {
-  it("connects with the mocked ipc and renders backend output", async () => {
+  it("connects a saved host from the tree with mocked ipc", async () => {
     await browser.url("/");
+    await browser.refresh();
+    await browser.waitUntil(async () => Boolean(await $('[data-testid="host-item-h1"]')));
 
+    const credential = await browser.tauri.mock("credential_get");
+    await credential.mockResolvedValue("dev-only-placeholder");
     const connect = await browser.tauri.mock("connect_ssh");
     await connect.mockResolvedValue({
       host: "127.0.0.1",
@@ -13,18 +17,15 @@ describe("terminal browser path", () => {
       sessionId: "s-e2e",
       user: "vigilx",
     });
-
     const open = await browser.tauri.mock("open_pty");
     await open.mockResolvedValue({ channelId: 1 });
     const write = await browser.tauri.mock("write_pty");
     await write.mockResolvedValue(undefined);
 
-    await $('[data-testid="host-address"]').setValue("127.0.0.1");
-    await $('[data-testid="host-port"]').setValue("2222");
-    await $('[data-testid="host-user"]').setValue("vigilx");
-    await $('[data-testid="host-secret"]').setValue("dev-only-placeholder");
-    await $('button[type="submit"]').click();
+    await $('[data-testid="host-item-h1"]').click();
 
+    await credential.update();
+    assert.equal(credential.mock.calls.length, 1);
     await connect.update();
     assert.equal(connect.mock.calls.length, 1);
     await browser

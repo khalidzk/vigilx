@@ -1,3 +1,5 @@
+process.env.VITE_E2E = "1";
+
 export const config = {
   runner: "local",
   specs: ["./specs/*.spec.ts"],

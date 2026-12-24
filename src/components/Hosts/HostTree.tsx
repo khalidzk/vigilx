@@ -136,6 +136,7 @@ const HostTree: Component<HostTreeProps> = (props) => {
                   {(host) => (
                     <div
                       class={`host-row${props.selectedHostId === host.id ? " selected" : ""}`}
+                      data-testid={`host-item-${host.id}`}
                       role="button"
                       tabindex={0}
                       onClick={() => props.onSelectHost(host)}
