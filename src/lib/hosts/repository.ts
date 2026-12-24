@@ -6,6 +6,7 @@ import {
 } from "../ipc/credentials";
 import type { ConnectRequest } from "../ipc/ssh";
 import type { HostGroup, HostRecord } from "./model";
+import type { ConnectHop } from "../ipc/bindings/ConnectHop";
 
 export interface HostsRepository {
   listGroups(): Promise<HostGroup[]>;
@@ -102,7 +103,32 @@ export const hostRepository: HostsRepository = createHostsRepository();
 export async function resolveConnectRequest(
   record: HostRecord,
   credentials: CredentialAccess = defaultCredentials,
+  hosts: HostRecord[] = [],
 ): Promise<ConnectRequest> {
+  const byId = new Map(hosts.map((host) => [host.id, host]));
+  const jumpHosts: ConnectHop[] = [];
+  const seen = new Set<string>([record.id]);
+  let jumpId = record.jumpHostId;
+  while (jumpId && !seen.has(jumpId)) {
+    const hop = byId.get(jumpId);
+    if (!hop) break;
+    seen.add(jumpId);
+    const hopSecret = hop.credentialRef ? await credentials.get(hop.credentialRef) : null;
+    if (hop.credentialRef && hopSecret === null) {
+      throw new Error("credential.missing");
+    }
+    jumpHosts.push({
+      host: hop.address,
+      port: hop.port,
+      user: hop.user,
+      authKind: hop.authKind,
+      secret: hopSecret ?? "",
+      keyPath: hop.keyPath,
+    });
+    jumpId = hop.jumpHostId;
+  }
+  // 从目标回溯得到的是"离目标最近 → 离客户端最近"，Rust 需要相反顺序。
+  jumpHosts.reverse();
   const secret =
     record.credentialRef
       ? await credentials.get(record.credentialRef)
@@ -117,5 +143,9 @@ export async function resolveConnectRequest(
     authKind: record.authKind,
     secret: secret ?? "",
     keyPath: record.keyPath,
+    proxyKind: record.proxyKind,
+    proxyAddress: record.proxyAddress,
+    proxyPort: record.proxyPort,
+    jumpHosts,
   };
 }

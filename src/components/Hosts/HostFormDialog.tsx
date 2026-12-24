@@ -12,6 +12,7 @@ import { CloseIcon } from "./icons";
 
 interface HostFormDialogProps {
   groups: HostGroup[];
+  hosts: HostRecord[];
   editing: HostRecord | null;
   defaultGroupId?: string | null;
   busy?: boolean;
@@ -34,6 +35,14 @@ const HostFormDialog: Component<HostFormDialogProps> = (props) => {
   );
   const [secret, setSecret] = createSignal("");
   const [keyPath, setKeyPath] = createSignal(props.editing?.keyPath ?? "");
+  const [jumpHostId, setJumpHostId] = createSignal<string | null>(
+    props.editing?.jumpHostId ?? null,
+  );
+  const [proxyKind, setProxyKind] = createSignal<HostInput["proxyKind"]>(
+    props.editing?.proxyKind ?? null,
+  );
+  const [proxyAddress, setProxyAddress] = createSignal(props.editing?.proxyAddress ?? "");
+  const [proxyPort, setProxyPort] = createSignal(props.editing?.proxyPort ?? 1080);
   const [errors, setErrors] = createSignal<HostFieldErrors>({});
   const [saveError, setSaveError] = createSignal<string | null>(null);
 
@@ -52,6 +61,10 @@ const HostFormDialog: Component<HostFormDialogProps> = (props) => {
       // 编辑时留空 = 保留原凭据；新建必须填写
       secret: editing ? (secret() ? secret() : null) : secret(),
       keyPath: authKind() === "key" ? keyPath().trim() || null : null,
+      jumpHostId: jumpHostId(),
+      proxyKind: proxyKind(),
+      proxyAddress: proxyKind() ? proxyAddress().trim() || null : null,
+      proxyPort: proxyKind() ? proxyPort() : null,
     };
     const nextErrors = validateHostInput(input);
     if (Object.keys(nextErrors).length > 0) {
@@ -91,6 +104,56 @@ const HostFormDialog: Component<HostFormDialogProps> = (props) => {
               </For>
             </select>
           </label>
+          <label>
+            <span>{t("hosts.form.jump")}</span>
+            <select value={jumpHostId() ?? ""} onChange={(event) => setJumpHostId(event.currentTarget.value || null)}>
+              <option value="">{t("hosts.form.jump.none")}</option>
+              <For each={props.hosts.filter((host) => host.id !== props.editing?.id)}>
+                {(host) => <option value={host.id}>{host.name}</option>}
+              </For>
+            </select>
+          </label>
+          <label>
+            <span>{t("hosts.form.proxy")}</span>
+            <select
+              value={proxyKind() ?? ""}
+              onChange={(event) =>
+                setProxyKind((event.currentTarget.value || null) as HostInput["proxyKind"])
+              }
+            >
+              <option value="">{t("hosts.form.proxy.none")}</option>
+              <option value="socks5">SOCKS5</option>
+              <option value="http">HTTP CONNECT</option>
+            </select>
+          </label>
+          <Show when={proxyKind()}>
+            <div class="dialog-grid">
+              <label>
+                <span>{t("hosts.form.proxyAddress")}</span>
+                <input
+                  value={proxyAddress()}
+                  onInput={(event) => setProxyAddress(event.currentTarget.value)}
+                />
+                <Show when={errors().proxyAddress}>
+                  <em class="field-error">{errorText(errors().proxyAddress)}</em>
+                </Show>
+              </label>
+              <label>
+                <span>{t("host.port")}</span>
+                <input
+                  inputmode="numeric"
+                  max="65535"
+                  min="1"
+                  type="number"
+                  value={proxyPort()}
+                  onInput={(event) => setProxyPort(Number(event.currentTarget.value))}
+                />
+                <Show when={errors().proxyPort}>
+                  <em class="field-error">{errorText(errors().proxyPort)}</em>
+                </Show>
+              </label>
+            </div>
+          </Show>
           <div class="dialog-grid">
             <label>
               <span>{t("host.address")}</span>

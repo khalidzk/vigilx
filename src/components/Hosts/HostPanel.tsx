@@ -42,6 +42,10 @@ const HostPanel: Component<HostPanelProps> = (props) => {
       authKind: "password",
       secret: String(form.get("password") ?? ""),
       keyPath: null,
+      proxyKind: null,
+      proxyAddress: null,
+      proxyPort: null,
+      jumpHosts: [],
     });
   };
 

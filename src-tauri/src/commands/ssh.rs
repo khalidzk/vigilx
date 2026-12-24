@@ -4,27 +4,31 @@ use russh::ChannelMsg;
 use tauri::{AppHandle, Emitter, State};
 use tokio::sync::Mutex;
 
-use vigilx_core::error::{VigilxError, CODE_SSH_AUTH_FAILED};
-use vigilx_core::ssh::session::{AuthMethod, ConnectOptions};
+use vigilx_core::error::{VigilxError, CODE_SSH_AUTH_FAILED, CODE_SSH_CONNECT_FAILED};
+use vigilx_core::ssh::proxy::ProxyConfig;
+use vigilx_core::ssh::session::{AuthMethod, ConnectOptions, JumpHop};
 
 use crate::ipc::models::{
-    ConnectRequest, ConnectResult, PtyOpened, SshClosedEvent, SshExecResult, SshOutputEvent,
+    ConnectHop, ConnectRequest, ConnectResult, PtyOpened, SshClosedEvent, SshExecResult,
+    SshOutputEvent,
 };
 use crate::sessions::PtyHandle;
 use crate::ssh_sessions::SshSessions;
 use std::sync::Arc;
 
-fn auth_method(request: &ConnectRequest) -> Result<AuthMethod, VigilxError> {
-    match request.auth_kind.as_str() {
-        "password" => Ok(AuthMethod::Password(
-            request.secret.clone().unwrap_or_default(),
-        )),
+fn auth_method_from(
+    auth_kind: &str,
+    secret: &Option<String>,
+    key_path: &Option<String>,
+) -> Result<AuthMethod, VigilxError> {
+    match auth_kind {
+        "password" => Ok(AuthMethod::Password(secret.clone().unwrap_or_default())),
         "keyboard-interactive" => Ok(AuthMethod::KeyboardInteractive(
-            request.secret.clone().unwrap_or_default(),
+            secret.clone().unwrap_or_default(),
         )),
         "key" => Ok(AuthMethod::PrivateKey {
-            path: PathBuf::from(request.key_path.clone().unwrap_or_default()),
-            passphrase: request.secret.clone(),
+            path: PathBuf::from(key_path.clone().unwrap_or_default()),
+            passphrase: secret.clone(),
         }),
         "agent" => Ok(AuthMethod::Agent),
         other => Err(VigilxError::coded(
@@ -35,6 +39,56 @@ fn auth_method(request: &ConnectRequest) -> Result<AuthMethod, VigilxError> {
 }
 
 use std::path::PathBuf;
+
+fn auth_method(request: &ConnectRequest) -> Result<AuthMethod, VigilxError> {
+    auth_method_from(&request.auth_kind, &request.secret, &request.key_path)
+}
+
+fn proxy_config(request: &ConnectRequest) -> Result<Option<ProxyConfig>, VigilxError> {
+    let Some(kind) = request.proxy_kind.as_deref() else {
+        return Ok(None);
+    };
+    let Some(address) = request.proxy_address.as_deref() else {
+        return Err(VigilxError::coded(
+            CODE_SSH_CONNECT_FAILED,
+            "proxy kind set but address missing",
+        ));
+    };
+    let Some(port) = request.proxy_port else {
+        return Err(VigilxError::coded(
+            CODE_SSH_CONNECT_FAILED,
+            "proxy kind set but port missing",
+        ));
+    };
+    let Some(kind) = ProxyConfig::parse_kind(kind) else {
+        return Err(VigilxError::coded(
+            CODE_SSH_CONNECT_FAILED,
+            format!("unknown proxy kind: {kind}"),
+        ));
+    };
+    Ok(Some(ProxyConfig {
+        kind,
+        host: address.to_string(),
+        port,
+        username: None,
+        password: None,
+    }))
+}
+
+fn jump_hops(request: &ConnectRequest) -> Result<Vec<JumpHop>, VigilxError> {
+    request
+        .jump_hosts
+        .iter()
+        .map(|hop: &ConnectHop| {
+            Ok(JumpHop {
+                host: hop.host.clone(),
+                port: hop.port,
+                user: hop.user.clone(),
+                auth: auth_method_from(&hop.auth_kind, &hop.secret, &hop.key_path)?,
+            })
+        })
+        .collect()
+}
 
 /// 连接主机（password / 键盘交互 / 私钥）；主机密钥按 TOFU 校验。
 #[tauri::command]
@@ -49,8 +103,11 @@ pub async fn connect_ssh(
         auth: auth_method(&request)?,
         connect_timeout_secs: 15,
         exec_timeout_secs: 30,
+        proxy: proxy_config(&request)?,
     };
-    let session = vigilx_core::ssh::session::SshSession::connect(
+    let hops = jump_hops(&request)?;
+    let session = vigilx_core::ssh::session::SshSession::connect_via_jump(
+        hops,
         options,
         sessions.registry.known_hosts.clone(),
     )

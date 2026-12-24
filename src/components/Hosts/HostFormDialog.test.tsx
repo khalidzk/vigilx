@@ -18,6 +18,7 @@ describe("HostFormDialog", () => {
         <HostFormDialog
           editing={null}
           groups={groups}
+          hosts={[]}
           onClose={vi.fn()}
           onSave={onSave}
         />
@@ -47,6 +48,7 @@ describe("HostFormDialog", () => {
         <HostFormDialog
           editing={null}
           groups={groups}
+          hosts={[]}
           onClose={vi.fn()}
           onSave={onSave}
         />

@@ -110,6 +110,10 @@ describe("hosts repository", () => {
       authKind: "password",
       secret: PLACEHOLDER,
       keyPath: null,
+      proxyKind: null,
+      proxyAddress: null,
+      proxyPort: null,
+      jumpHosts: [],
     });
   });
 });

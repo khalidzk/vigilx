@@ -37,10 +37,24 @@ export interface HostInput {
   /** 新密码 / 口令；null 表示保留原凭据（编辑时）。 */
   secret: string | null;
   keyPath: string | null;
+  jumpHostId: string | null;
+  proxyKind: ProxyKind | null;
+  proxyAddress: string | null;
+  proxyPort: number | null;
 }
 
 export type HostFieldErrors = Partial<
-  Record<"name" | "address" | "port" | "user" | "secret" | "keyPath", string>
+  Record<
+    | "name"
+    | "address"
+    | "port"
+    | "user"
+    | "secret"
+    | "keyPath"
+    | "proxyAddress"
+    | "proxyPort",
+    string
+  >
 >;
 
 /** 新建 / 编辑时的字段校验；返回 i18n 键。 */
@@ -58,6 +72,12 @@ export function validateHostInput(input: HostInput): HostFieldErrors {
   if (input.authKind === "key") {
     if (!input.keyPath?.trim()) errors.keyPath = "hosts.error.keyPathRequired";
     if (input.secret !== null && !input.secret.trim()) errors.secret = "hosts.error.passphraseRequired";
+  }
+  if (input.proxyKind) {
+    if (!input.proxyAddress?.trim()) errors.proxyAddress = "hosts.error.proxyAddressRequired";
+    if (!Number.isInteger(input.proxyPort) || (input.proxyPort ?? 0) < 1 || (input.proxyPort ?? 0) > 65535) {
+      errors.proxyPort = "hosts.error.portInvalid";
+    }
   }
   return errors;
 }

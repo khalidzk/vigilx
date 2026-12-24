@@ -71,7 +71,7 @@ const AppShell: Component<AppShellProps> = (props) => {
 
   const connectSaved = async (record: HostRecord) => {
     setSelectedHostId(record.id);
-    const request = await resolveConnectRequest(record);
+    const request = await resolveConnectRequest(record, undefined, hosts());
     await connectSession(request);
   };
 
@@ -120,10 +120,10 @@ const AppShell: Component<AppShellProps> = (props) => {
           authKind: input.authKind,
           credentialRef: null,
           keyPath: input.keyPath,
-          jumpHostId: null,
-          proxyKind: null,
-          proxyAddress: null,
-          proxyPort: null,
+          jumpHostId: input.jumpHostId,
+          proxyKind: input.proxyKind,
+          proxyAddress: input.proxyAddress,
+          proxyPort: input.proxyPort,
           sortOrder: 0,
         };
         await hostRepository.createHost(record, input.secret ?? "");
@@ -211,6 +211,7 @@ const AppShell: Component<AppShellProps> = (props) => {
           defaultGroupId={dialogGroupId()}
           editing={editingHost()}
           groups={groups()}
+            hosts={hosts()}
           onClose={() => setDialogOpen(false)}
           onSave={saveHost}
         />
