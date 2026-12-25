@@ -5,9 +5,10 @@ use std::sync::Arc;
 
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, Mutex};
-use vigilx_core::error::{VigilxError, CODE_SSH_SESSION_NOT_FOUND};
+use vigilx_core::error::{VigilxError, CODE_SFTP_NOT_CONNECTED, CODE_SSH_SESSION_NOT_FOUND};
 use vigilx_core::ssh::known_hosts::KnownHosts;
 use vigilx_core::ssh::session::SshSession;
+use vigilx_core::ssh::sftp::SftpClient;
 
 pub type BoxedPtyWriter = Box<dyn AsyncWrite + Unpin + Send>;
 
@@ -20,12 +21,20 @@ pub struct PtyHandle {
     pub session_id: String,
 }
 
+/// 一个已打开的 SFTP 会话（一个 SSH 会话可有多个）。
+pub struct SftpHandle {
+    pub client: Arc<SftpClient>,
+    pub session_id: String,
+}
+
 pub struct SessionRegistry {
     sessions: Mutex<HashMap<String, Arc<Mutex<SshSession>>>>,
     ptys: Mutex<HashMap<u64, Arc<PtyHandle>>>,
+    sftps: Mutex<HashMap<u64, Arc<SftpHandle>>>,
     pub known_hosts: Arc<Mutex<KnownHosts>>,
     session_counter: AtomicU64,
     pty_counter: AtomicU64,
+    sftp_counter: AtomicU64,
 }
 
 impl SessionRegistry {
@@ -33,9 +42,11 @@ impl SessionRegistry {
         Self {
             sessions: Mutex::new(HashMap::new()),
             ptys: Mutex::new(HashMap::new()),
+            sftps: Mutex::new(HashMap::new()),
             known_hosts,
             session_counter: AtomicU64::new(1),
             pty_counter: AtomicU64::new(1),
+            sftp_counter: AtomicU64::new(1),
         }
     }
 
@@ -69,6 +80,7 @@ impl SessionRegistry {
         let removed = removed_session.is_some();
         if removed {
             self.close_session_ptys(id).await;
+            self.close_session_sftps(id).await;
             removed_session
                 .expect("已判定存在")
                 .lock()
@@ -98,6 +110,49 @@ impl SessionRegistry {
             }
         }
         closed
+    }
+
+    /// 关闭某会话的全部 SFTP 会话（先通知服务器再移出注册表）；返回关闭数量。
+    pub async fn close_session_sftps(&self, id: &str) -> usize {
+        let sftp_ids: Vec<u64> = {
+            let sftps = self.sftps.lock().await;
+            sftps
+                .iter()
+                .filter(|(_, sftp)| sftp.session_id == id)
+                .map(|(sftp_id, _)| *sftp_id)
+                .collect()
+        };
+        let mut closed = 0;
+        for sftp_id in sftp_ids {
+            let handle = self.sftps.lock().await.get(&sftp_id).cloned();
+            if let Some(sftp) = handle {
+                sftp.client.close().await.ok();
+                self.sftps.lock().await.remove(&sftp_id);
+                closed += 1;
+            }
+        }
+        closed
+    }
+
+    pub fn next_sftp_id(&self) -> u64 {
+        self.sftp_counter.fetch_add(1, Ordering::Relaxed)
+    }
+
+    pub async fn insert_sftp(&self, id: u64, handle: Arc<SftpHandle>) {
+        self.sftps.lock().await.insert(id, handle);
+    }
+
+    pub async fn sftp(&self, id: u64) -> Result<Arc<SftpHandle>, VigilxError> {
+        self.sftps
+            .lock()
+            .await
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| VigilxError::coded(CODE_SFTP_NOT_CONNECTED, format!("sftp-{id}")))
+    }
+
+    pub async fn remove_sftp(&self, id: u64) -> bool {
+        self.sftps.lock().await.remove(&id).is_some()
     }
 
     pub fn next_pty_id(&self) -> u64 {

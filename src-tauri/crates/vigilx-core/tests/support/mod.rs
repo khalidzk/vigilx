@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use russh::server::{
@@ -13,6 +14,8 @@ use tokio::sync::Mutex;
 
 pub const TEST_USER: &str = "vigilx";
 pub const TEST_PASSWORD: &str = "dev-only-placeholder";
+
+pub mod sftp_server;
 
 #[derive(Clone, Default)]
 pub struct TestServerState {
@@ -26,12 +29,17 @@ pub struct TestServerState {
     pub hang_auth: bool,
     /// keyboard-interactive 的 prompt 数量（默认 1）
     pub keyboard_prompts: usize,
+    /// 配置后 "sftp" 子系统由进程内磁盘型服务端提供（chroot 到该目录）
+    pub sftp_root: Option<PathBuf>,
 }
 
 #[derive(Clone)]
 pub struct TestServer {
     pub state: Arc<Mutex<TestServerState>>,
     pub sessions: Arc<Mutex<HashMap<usize, (ChannelId, russh::server::Handle)>>>,
+    pub open_channels: Arc<Mutex<HashMap<ChannelId, Channel<Msg>>>>,
+    /// 该连接上正在跑 SFTP 子系统的通道：其数据进 SFTP 服务端，不能走 shell 回显。
+    pub sftp_channel: Option<ChannelId>,
     pub id: usize,
 }
 
@@ -133,7 +141,38 @@ impl russh::server::Handler for TestServer {
             .lock()
             .await
             .insert(self.id, (channel.id(), session.handle()));
+        self.open_channels
+            .lock()
+            .await
+            .insert(channel.id(), channel);
         reply.accept().await;
+        Ok(())
+    }
+
+    async fn subsystem_request(
+        &mut self,
+        channel_id: ChannelId,
+        name: &str,
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        let sftp_root = self.state.lock().await.sftp_root.clone();
+        let Some(root) = sftp_root else {
+            session.channel_failure(channel_id)?;
+            return Ok(());
+        };
+        if name != "sftp" {
+            session.channel_failure(channel_id)?;
+            return Ok(());
+        }
+        let channel = self.open_channels.lock().await.remove(&channel_id);
+        let Some(channel) = channel else {
+            session.channel_failure(channel_id)?;
+            return Ok(());
+        };
+        self.sftp_channel = Some(channel_id);
+        session.channel_success(channel_id)?;
+        let stream = channel.into_stream();
+        russh_sftp::server::run(stream, sftp_server::SftpServer::new(root)).await;
         Ok(())
     }
 
@@ -148,6 +187,8 @@ impl russh::server::Handler for TestServer {
         _modes: &[(russh::Pty, u32)],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        // PTY / shell / exec 通道不走 SFTP：移出暂存表，数据只经 handler 回显。
+        self.open_channels.lock().await.remove(&channel);
         session.channel_success(channel)?;
         Ok(())
     }
@@ -157,6 +198,7 @@ impl russh::server::Handler for TestServer {
         channel: ChannelId,
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        self.open_channels.lock().await.remove(&channel);
         session.channel_success(channel)?;
         session.data(channel, &b"test-shell ready\r\n"[..])?;
         Ok(())
@@ -168,6 +210,7 @@ impl russh::server::Handler for TestServer {
         data: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        self.open_channels.lock().await.remove(&channel);
         session.channel_success(channel)?;
         let command = String::from_utf8_lossy(data).to_string();
         if command.contains("trickle") && self.state.lock().await.trickle_exec {
@@ -200,6 +243,10 @@ impl russh::server::Handler for TestServer {
         data: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if self.sftp_channel == Some(channel) {
+            // SFTP 子系统通道：字节已由 russh_sftp::server::run 消费，回显会污染协议流。
+            return Ok(());
+        }
         if data == [3] {
             // Ctrl+C 结束测试 shell
             session.close(channel)?;
@@ -243,6 +290,8 @@ pub async fn start_test_server(
         let mut server = TestServer {
             state: server_state,
             sessions: Arc::new(Mutex::new(HashMap::new())),
+            open_channels: Arc::new(Mutex::new(HashMap::new())),
+            sftp_channel: None,
             id: 0,
         };
         let running = server.run_on_socket(Arc::new(config), &socket);

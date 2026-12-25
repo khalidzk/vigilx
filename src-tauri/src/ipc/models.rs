@@ -68,6 +68,15 @@ pub struct PtyOpened {
     pub channel_id: u64,
 }
 
+/// SFTP 会话打开结果。
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub struct SftpOpened {
+    #[ts(type = "number")]
+    pub sftp_id: u64,
+}
+
 /// `terminal://output` 事件载荷；二进制安全（base64），由前端解码后写入 xterm。
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

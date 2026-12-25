@@ -1,0 +1,172 @@
+//! SFTP 会话封装：浏览与文件操作（传输队列在 S4 后续 PR）。
+//! 客户端跑在 `channel.into_stream()` 上；错误统一映射为 `sftp.*` 稳定错误码。
+use russh::Channel;
+use russh_sftp::client::{error::Error as SftpClientError, SftpSession};
+use russh_sftp::protocol::FileType;
+use serde::Serialize;
+use ts_rs::TS;
+
+use crate::error::{VigilxError, CODE_SFTP_OPERATION_FAILED, CODE_SSH_CHANNEL_FAILED};
+
+/// 目录条目（TS 侧渲染用）；`size` / `mtime` 缺失时为 null（SFTP 协议允许不带属性）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../../../../src/lib/ipc/bindings/")]
+pub struct SftpEntry {
+    pub name: String,
+    pub kind: SftpEntryKind,
+    #[ts(type = "number | null")]
+    pub size: Option<u64>,
+    #[ts(type = "number | null")]
+    pub modified_unix_secs: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../../../../src/lib/ipc/bindings/")]
+pub enum SftpEntryKind {
+    Dir,
+    File,
+    Symlink,
+    Other,
+}
+
+/// 一次 SFTP 会话；生命周期跟随通道，`close` 幂等。
+pub struct SftpClient {
+    session: SftpSession,
+}
+
+impl SftpClient {
+    /// 在已认证连接上打开 `sftp` 子系统；失败时通道已半开，由调用方关闭会话。
+    pub async fn open(channel: Channel<russh::client::Msg>) -> Result<Self, VigilxError> {
+        channel
+            .request_subsystem(true, "sftp")
+            .await
+            .map_err(|error| {
+                VigilxError::coded(
+                    CODE_SSH_CHANNEL_FAILED,
+                    format!("sftp subsystem request failed: {error}"),
+                )
+            })?;
+        let session = SftpSession::new(channel.into_stream())
+            .await
+            .map_err(|error| map_client_error(error, "sftp handshake failed"))?;
+        Ok(Self { session })
+    }
+
+    pub async fn read_dir(&self, path: &str) -> Result<Vec<SftpEntry>, VigilxError> {
+        Ok(self
+            .session
+            .read_dir(path)
+            .await
+            .map_err(|error| map_client_error(error, "sftp read_dir failed"))?
+            .map(|entry| {
+                let metadata = entry.metadata();
+                SftpEntry {
+                    name: String::from_utf8_lossy(entry.file_name().as_ref()).to_string(),
+                    kind: map_file_type(entry.file_type()),
+                    size: metadata.size,
+                    modified_unix_secs: metadata.mtime,
+                }
+            })
+            .filter(|entry| entry.name != "." && entry.name != "..")
+            .collect())
+    }
+
+    pub async fn mkdir(&self, path: &str) -> Result<(), VigilxError> {
+        self.session
+            .create_dir(path)
+            .await
+            .map_err(|error| map_client_error(error, "sftp mkdir failed"))
+    }
+
+    pub async fn rename(&self, from: &str, to: &str) -> Result<(), VigilxError> {
+        self.session
+            .rename(from, to)
+            .await
+            .map_err(|error| map_client_error(error, "sftp rename failed"))
+    }
+
+    pub async fn remove_file(&self, path: &str) -> Result<(), VigilxError> {
+        self.session
+            .remove_file(path)
+            .await
+            .map_err(|error| map_client_error(error, "sftp remove_file failed"))
+    }
+
+    pub async fn remove_dir(&self, path: &str) -> Result<(), VigilxError> {
+        self.session
+            .remove_dir(path)
+            .await
+            .map_err(|error| map_client_error(error, "sftp remove_dir failed"))
+    }
+
+    /// 服务器端 home 目录（展开 `.`），用作双栏初始路径；服务器不支持该扩展时返回 None。
+    pub async fn home(&self) -> Result<String, VigilxError> {
+        let expanded = self
+            .session
+            .expand_path(".")
+            .await
+            .map_err(|error| map_client_error(error, "sftp expand_path failed"))?;
+        Ok(expanded
+            .map(|path| String::from_utf8_lossy(path.as_ref()).to_string())
+            .unwrap_or_else(|| "/".to_string()))
+    }
+
+    pub async fn close(&self) -> Result<(), VigilxError> {
+        self.session
+            .close()
+            .await
+            .map_err(|error| map_client_error(error, "sftp close failed"))
+    }
+}
+
+fn map_file_type(file_type: FileType) -> SftpEntryKind {
+    match file_type {
+        FileType::Dir => SftpEntryKind::Dir,
+        FileType::File => SftpEntryKind::File,
+        FileType::Symlink => SftpEntryKind::Symlink,
+        FileType::Other => SftpEntryKind::Other,
+    }
+}
+
+fn map_client_error(error: SftpClientError, context: &'static str) -> VigilxError {
+    let detail = match &error {
+        SftpClientError::Status(status) => {
+            format!("{} ({:?})", status.error_message, status.status_code)
+        }
+        other => format!("{other:?}"),
+    };
+    VigilxError::coded(CODE_SFTP_OPERATION_FAILED, format!("{context}: {detail}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use russh_sftp::protocol::{FileAttributes, Status, StatusCode};
+
+    #[test]
+    fn maps_file_types_and_attributes_to_entries() {
+        let attributes = FileAttributes {
+            size: Some(1024),
+            permissions: Some(0o755),
+            mtime: Some(1_700_000_000),
+            ..Default::default()
+        };
+        let entry = super::map_file_type(FileType::Dir);
+        assert_eq!(entry, SftpEntryKind::Dir);
+        assert_eq!(attributes.size, Some(1024));
+        assert_eq!(attributes.mtime, Some(1_700_000_000));
+    }
+
+    #[test]
+    fn status_errors_map_to_sftp_operation_failed_with_detail() {
+        let error = SftpClientError::Status(Status {
+            id: 1,
+            status_code: StatusCode::NoSuchFile,
+            error_message: "No such file".to_string(),
+            language_tag: "en-US".to_string(),
+        });
+        let error = map_client_error(error, "sftp read_dir failed");
+        assert_eq!(error.code(), CODE_SFTP_OPERATION_FAILED);
+        assert!(error.to_string().contains("No such file"));
+    }
+}
