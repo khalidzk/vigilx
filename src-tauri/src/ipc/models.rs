@@ -1,6 +1,16 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-use vigilx_core::ssh::sftp::SftpEntryKind;
+
+/// SFTP 目录条目类型（Dir / File / Symlink / Other）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub enum SftpEntryKind {
+    Dir,
+    File,
+    Symlink,
+    Other,
+}
 
 /// 连接请求。**不实现 Debug**（含密码 / 口令），日志只允许打印 host/port/user。
 #[derive(Clone, Deserialize, TS)]

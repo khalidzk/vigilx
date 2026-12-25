@@ -1,8 +1,8 @@
 //! SFTP 命令：打开 / 关闭会话与目录级浏览操作（传输队列在 S4 后续 PR）。
+use crate::ipc::models::SftpEntryKind;
 use tauri::{AppHandle, Emitter, State};
 use vigilx_core::error::{VigilxError, CODE_INTERNAL, CODE_IO};
-use vigilx_core::ssh::sftp::SftpClient;
-use vigilx_core::ssh::sftp::{SftpEntry, SftpEntryKind};
+use vigilx_core::ssh::sftp::{SftpClient, SftpEntry};
 
 use crate::ipc::models::SftpOpened;
 use crate::ipc::models::TransferState;
