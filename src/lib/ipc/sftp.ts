@@ -2,13 +2,14 @@ import { invokeCommand } from "./client";
 import type { SftpOpened } from "./bindings/SftpOpened";
 import type { SftpEntry } from "./bindings/SftpEntry";
 import type { LocalEntry } from "./bindings/LocalEntry";
-import type { TransferOutcome } from "./bindings/TransferOutcome";
+import type { TransferState } from "./bindings/TransferState";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type { SftpEntry } from "./bindings/SftpEntry";
 export type { SftpEntryKind } from "./bindings/SftpEntryKind";
 export type { SftpOpened } from "./bindings/SftpOpened";
 export type { LocalEntry } from "./bindings/LocalEntry";
-export type { TransferOutcome } from "./bindings/TransferOutcome";
+export type { TransferState } from "./bindings/TransferState";
 
 export function sftpOpen(sessionId: string): Promise<SftpOpened> {
   return invokeCommand<SftpOpened>("sftp_open", { sessionId });
@@ -46,18 +47,31 @@ export function localReadDir(path: string): Promise<LocalEntry[]> {
   return invokeCommand<LocalEntry[]>("local_read_dir", { path });
 }
 
-export function sftpDownloadFile(
+export function sftpEnqueueDownload(
   sftpId: number,
   remotePath: string,
   localPath: string,
-): Promise<TransferOutcome> {
-  return invokeCommand<TransferOutcome>("sftp_download_file", { sftpId, remotePath, localPath });
+): Promise<TransferState> {
+  return invokeCommand<TransferState>("sftp_enqueue_download", { sftpId, remotePath, localPath });
 }
 
-export function sftpUploadFile(
+export function sftpEnqueueUpload(
   sftpId: number,
   localPath: string,
   remotePath: string,
-): Promise<TransferOutcome> {
-  return invokeCommand<TransferOutcome>("sftp_upload_file", { sftpId, localPath, remotePath });
+): Promise<TransferState> {
+  return invokeCommand<TransferState>("sftp_enqueue_upload", { sftpId, localPath, remotePath });
+}
+
+export function sftpCancelTransfer(transferId: number): Promise<boolean> {
+  return invokeCommand<boolean>("sftp_cancel_transfer", { transferId });
+}
+
+export function sftpTransferList(): Promise<TransferState[]> {
+  return invokeCommand<TransferState[]>("sftp_transfer_list");
+}
+
+/** 订阅传输状态事件（`sftp://transfer`）。 */
+export function onSftpTransfer(handler: (state: TransferState) => void): Promise<UnlistenFn> {
+  return listen<TransferState>("sftp://transfer", (event) => handler(event.payload));
 }

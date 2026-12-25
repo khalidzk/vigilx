@@ -1,12 +1,15 @@
-//! SFTP 会话封装：浏览与文件操作（传输队列在 S4 后续 PR）。
+﻿//! SFTP 会话封装：浏览与文件操作（传输队列在 S4 后续 PR）。
 //! 客户端跑在 `channel.into_stream()` 上；错误统一映射为 `sftp.*` 稳定错误码。
 use russh::Channel;
 use russh_sftp::client::{error::Error as SftpClientError, SftpSession};
 use russh_sftp::protocol::FileType;
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use ts_rs::TS;
 
-use crate::error::{VigilxError, CODE_SFTP_OPERATION_FAILED, CODE_SSH_CHANNEL_FAILED};
+use crate::error::{
+    VigilxError, CODE_IO, CODE_SFTP_CANCELLED, CODE_SFTP_OPERATION_FAILED, CODE_SSH_CHANNEL_FAILED,
+};
 
 /// 目录条目（TS 侧渲染用）；`size` / `mtime` 缺失时为 null（SFTP 协议允许不带属性）。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
@@ -123,6 +126,125 @@ impl SftpClient {
             .await
             .map_err(|error| map_client_error(error, "sftp metadata failed"))?;
         Ok(metadata.size)
+    }
+    /// 分块下载到本地文件；每块后回调进度，`cancelled` 置位时中止并删除半成品。
+    pub async fn download_to_file(
+        &self,
+        remote_path: &str,
+        local_path: &std::path::Path,
+        on_progress: &(dyn Fn(u64, Option<u64>) + Send + Sync),
+        cancelled: &AtomicBool,
+    ) -> Result<u64, VigilxError> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let total = self.file_size(remote_path).await?;
+        let mut remote = self
+            .session
+            .open(remote_path)
+            .await
+            .map_err(|error| map_client_error(error, "sftp open for download"))?;
+        if let Some(parent) = local_path.parent() {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(|error| VigilxError::coded(CODE_IO, format!("create parent: {error}")))?;
+        }
+        let mut local = tokio::fs::File::create(local_path)
+            .await
+            .map_err(|error| VigilxError::coded(CODE_IO, format!("local create: {error}")))?;
+        let mut done: u64 = 0;
+        let mut chunk = vec![0u8; 64 * 1024];
+        loop {
+            if cancelled.load(Ordering::Relaxed) {
+                remote.close().await.map_err(|error| {
+                    VigilxError::coded(CODE_IO, format!("remote close: {error}"))
+                })?;
+                tokio::fs::remove_file(local_path)
+                    .await
+                    .map_err(|error| VigilxError::coded(CODE_IO, format!("cleanup: {error}")))?;
+                return Err(VigilxError::coded(
+                    CODE_SFTP_CANCELLED,
+                    "transfer cancelled",
+                ));
+            }
+            let read = remote.read(&mut chunk).await.map_err(|error| {
+                VigilxError::coded(CODE_IO, format!("remote chunk read: {error}"))
+            })?;
+            if read == 0 {
+                break;
+            }
+            local
+                .write_all(&chunk[..read])
+                .await
+                .map_err(|error| VigilxError::coded(CODE_IO, format!("local write: {error}")))?;
+            done += read as u64;
+            on_progress(done, total);
+        }
+        remote
+            .close()
+            .await
+            .map_err(|error| VigilxError::coded(CODE_IO, format!("sftp close: {error}")))?;
+        local
+            .flush()
+            .await
+            .map_err(|error| VigilxError::coded(CODE_IO, format!("local flush: {error}")))?;
+        Ok(done)
+    }
+
+    /// 分块上传本地文件（覆盖远端）；进度与取消语义同下载。
+    pub async fn upload_from_file(
+        &self,
+        local_path: &std::path::Path,
+        remote_path: &str,
+        on_progress: &(dyn Fn(u64, Option<u64>) + Send + Sync),
+        cancelled: &AtomicBool,
+    ) -> Result<u64, VigilxError> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut local = tokio::fs::File::open(local_path)
+            .await
+            .map_err(|error| VigilxError::coded(CODE_IO, format!("local open: {error}")))?;
+        let mut remote = self
+            .session
+            .create(remote_path)
+            .await
+            .map_err(|error| map_client_error(error, "sftp open for upload"))?;
+        let mut done: u64 = 0;
+        let mut chunk = vec![0u8; 64 * 1024];
+        loop {
+            if cancelled.load(Ordering::Relaxed) {
+                remote
+                    .close()
+                    .await
+                    .map_err(|error| VigilxError::coded(CODE_IO, format!("sftp close: {error}")))?;
+                self.session
+                    .remove_file(remote_path)
+                    .await
+                    .map_err(|error| map_client_error(error, "sftp cleanup failed"))?;
+                return Err(VigilxError::coded(
+                    CODE_SFTP_CANCELLED,
+                    "transfer cancelled",
+                ));
+            }
+            let read = local
+                .read(&mut chunk)
+                .await
+                .map_err(|error| VigilxError::coded(CODE_IO, format!("local read: {error}")))?;
+            if read == 0 {
+                break;
+            }
+            remote.write_all(&chunk[..read]).await.map_err(|error| {
+                VigilxError::coded(CODE_IO, format!("remote chunk write: {error}"))
+            })?;
+            done += read as u64;
+            on_progress(done, Some(done));
+        }
+        remote
+            .shutdown()
+            .await
+            .map_err(|error| VigilxError::coded(CODE_IO, format!("sftp shutdown: {error}")))?;
+        remote
+            .close()
+            .await
+            .map_err(|error| VigilxError::coded(CODE_IO, format!("sftp close: {error}")))?;
+        Ok(done)
     }
 
     /// 服务器端 home 目录（展开 `.`），用作双栏初始路径；服务器不支持该扩展时返回 None。

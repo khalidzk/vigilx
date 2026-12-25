@@ -126,6 +126,25 @@ impl AppInfo {
     }
 }
 
+/// 一次文件传输的实时状态（`sftp://transfer` 事件与列表命令共用）。
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub struct TransferState {
+    #[ts(type = "number")]
+    pub id: u64,
+    /// `download` 或 `upload`
+    pub kind: String,
+    pub remote_path: String,
+    pub local_path: String,
+    /// `queued` | `running` | `completed` | `failed` | `cancelled`
+    pub state: String,
+    #[ts(type = "number")]
+    pub bytes_done: u64,
+    #[ts(type = "number | null")]
+    pub total_bytes: Option<u64>,
+    pub error: Option<String>,
+}
 #[cfg(test)]
 mod tests {
     use super::AppInfo;

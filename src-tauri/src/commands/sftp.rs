@@ -7,9 +7,14 @@ use vigilx_core::ssh::sftp::SftpClient;
 use vigilx_core::ssh::sftp::{SftpEntry, SftpEntryKind};
 
 use crate::ipc::models::SftpOpened;
+use crate::ipc::models::TransferState;
+use crate::sessions::{SessionRegistry, TransferRecord};
 use crate::ssh_sessions::SshSessions;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, AtomicU64, Ordering},
+    Arc, Mutex as StdMutex,
+};
 
 /// 在既有 SSH 会话上打开一个 SFTP 会话，返回 `sftp_id`。
 pub async fn sftp_open_impl(
@@ -179,61 +184,172 @@ pub async fn local_read_dir(path: String) -> Result<Vec<LocalEntry>, VigilxError
 }
 
 /// 单文件传输结果（字节数）。
-#[derive(Clone, Debug, Serialize, TS)]
-#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
-pub struct TransferOutcome {
-    #[ts(type = "number")]
-    pub bytes: u64,
+fn emit_transfer_state(app: &AppHandle, state: &TransferState) {
+    let _ = app.emit("sftp://transfer", state);
 }
 
-fn emit_transfer(app: &AppHandle, kind: &str, path: &str, bytes: usize) {
-    let _ = app.emit(
-        "sftp://transfer",
-        serde_json::json!({ "kind": kind, "path": path, "bytes": bytes, "state": "completed" }),
-    );
-}
-
-/// 下载远端文件到本地路径（整文件；分片 / 断点续传在后续 PR）。
-#[tauri::command]
-pub async fn sftp_download_file(
-    app: AppHandle,
-    sessions: State<'_, SshSessions>,
-    sftp_id: u64,
+async fn spawn_transfer(
+    app: &AppHandle,
+    registry: &Arc<SessionRegistry>,
+    handle: Arc<crate::sessions::SftpHandle>,
+    kind: &'static str,
     remote_path: String,
     local_path: String,
-) -> Result<TransferOutcome, VigilxError> {
-    let client = sftp_client(&sessions, sftp_id).await?;
-    let bytes = client.read_file(&remote_path).await?;
-    if let Some(parent) = Path::new(&local_path).parent() {
-        tokio::fs::create_dir_all(parent)
-            .await
-            .map_err(|error| VigilxError::coded(CODE_IO, format!("create parent: {error}")))?;
+    total: Option<u64>,
+) -> TransferState {
+    let id = registry.next_transfer_id();
+    let state = Arc::new(StdMutex::new(TransferState {
+        id,
+        kind: kind.to_string(),
+        remote_path: remote_path.clone(),
+        local_path: local_path.clone(),
+        state: "queued".to_string(),
+        bytes_done: 0,
+        total_bytes: total,
+        error: None,
+    }));
+    let cancel = Arc::new(AtomicBool::new(false));
+    let record = TransferRecord {
+        session_id: handle.session_id.clone(),
+        cancel: cancel.clone(),
+        state: state.clone(),
+    };
+    registry.insert_transfer(id, record).await;
+    {
+        let guard = state.lock().unwrap();
+        emit_transfer_state(app, &guard);
     }
-    tokio::fs::write(&local_path, &bytes)
-        .await
-        .map_err(|error| VigilxError::coded(CODE_IO, format!("local write: {error}")))?;
-    emit_transfer(&app, "download", &remote_path, bytes.len());
-    Ok(TransferOutcome {
-        bytes: bytes.len() as u64,
-    })
+
+    let task_app = app.clone();
+    let task_registry = registry.clone();
+    let task_client = handle.client.clone();
+    let task_state = state.clone();
+    let task_cancel = cancel.clone();
+    tokio::spawn(async move {
+        let _permit = task_registry.transfer_gate().acquire_owned().await;
+        {
+            let mut guard = task_state.lock().unwrap();
+            guard.state = "running".to_string();
+            emit_transfer_state(&task_app, &guard);
+        }
+        let emit_app = task_app.clone();
+        let cb_state = task_state.clone();
+        let last_emit = Arc::new(AtomicU64::new(0));
+        let cb_last = last_emit.clone();
+        let on_progress = move |done: u64, total: Option<u64>| {
+            {
+                let mut guard = cb_state.lock().unwrap();
+                guard.bytes_done = done;
+                guard.total_bytes = total;
+            }
+            let last = cb_last.load(Ordering::Relaxed);
+            if done.saturating_sub(last) >= 256 * 1024 {
+                cb_last.store(done, Ordering::Relaxed);
+                let snapshot = cb_state.lock().unwrap().clone();
+                emit_transfer_state(&emit_app, &snapshot);
+            }
+        };
+        let result = if kind == "download" {
+            task_client
+                .download_to_file(
+                    &remote_path,
+                    Path::new(&local_path),
+                    &on_progress,
+                    &task_cancel,
+                )
+                .await
+        } else {
+            task_client
+                .upload_from_file(
+                    Path::new(&local_path),
+                    &remote_path,
+                    &on_progress,
+                    &task_cancel,
+                )
+                .await
+        };
+        {
+            let mut guard = task_state.lock().unwrap();
+            match result {
+                Ok(bytes) => {
+                    guard.state = "completed".to_string();
+                    guard.bytes_done = bytes;
+                }
+                Err(error) => {
+                    if error.code() == vigilx_core::error::CODE_SFTP_CANCELLED {
+                        guard.state = "cancelled".to_string();
+                    } else {
+                        guard.state = "failed".to_string();
+                        guard.error = Some(error.to_string());
+                    }
+                }
+            }
+            let snapshot = guard.clone();
+            emit_transfer_state(&task_app, &snapshot);
+        }
+    });
+    let snapshot = state.lock().unwrap().clone();
+    snapshot
 }
 
-/// 上传本地文件到远端路径（整文件，覆盖远端同名文件）。
 #[tauri::command]
-pub async fn sftp_upload_file(
+pub async fn sftp_enqueue_download(
+    app: AppHandle,
+    sessions: State<'_, SshSessions>,
+    sftp_id: u64,
+    remote_path: String,
+    local_path: String,
+) -> Result<TransferState, VigilxError> {
+    let handle = sessions.registry.sftp(sftp_id).await?;
+    let total = handle.client.file_size(&remote_path).await?;
+    Ok(spawn_transfer(
+        &app,
+        &sessions.registry,
+        handle,
+        "download",
+        remote_path,
+        local_path,
+        total,
+    )
+    .await)
+}
+
+#[tauri::command]
+pub async fn sftp_enqueue_upload(
     app: AppHandle,
     sessions: State<'_, SshSessions>,
     sftp_id: u64,
     local_path: String,
     remote_path: String,
-) -> Result<TransferOutcome, VigilxError> {
-    let client = sftp_client(&sessions, sftp_id).await?;
-    let bytes = tokio::fs::read(&local_path)
+) -> Result<TransferState, VigilxError> {
+    let handle = sessions.registry.sftp(sftp_id).await?;
+    let total = tokio::fs::metadata(&local_path)
         .await
-        .map_err(|error| VigilxError::coded(CODE_IO, format!("local read: {error}")))?;
-    client.write_file(&remote_path, &bytes).await?;
-    emit_transfer(&app, "upload", &remote_path, bytes.len());
-    Ok(TransferOutcome {
-        bytes: bytes.len() as u64,
-    })
+        .map_err(|error| VigilxError::coded(CODE_IO, format!("local metadata: {error}")))?
+        .len();
+    Ok(spawn_transfer(
+        &app,
+        &sessions.registry,
+        handle,
+        "upload",
+        remote_path,
+        local_path,
+        Some(total),
+    )
+    .await)
+}
+
+#[tauri::command]
+pub async fn sftp_cancel_transfer(
+    sessions: State<'_, SshSessions>,
+    transfer_id: u64,
+) -> Result<bool, VigilxError> {
+    Ok(sessions.registry.cancel_transfer(transfer_id).await)
+}
+
+#[tauri::command]
+pub async fn sftp_transfer_list(
+    sessions: State<'_, SshSessions>,
+) -> Result<Vec<TransferState>, VigilxError> {
+    Ok(sessions.registry.transfer_list().await)
 }

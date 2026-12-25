@@ -6,7 +6,10 @@ import FilesPane from "./FilesPane";
 
 vi.mock("../../lib/ipc/sftp", () => ({
   localReadDir: vi.fn(),
+  sftpCancelTransfer: vi.fn(),
   sftpDownloadFile: vi.fn(),
+  sftpEnqueueDownload: vi.fn(),
+  sftpEnqueueUpload: vi.fn(),
   sftpHome: vi.fn(),
   sftpMkdir: vi.fn(),
   sftpOpen: vi.fn(),
@@ -15,6 +18,7 @@ vi.mock("../../lib/ipc/sftp", () => ({
   sftpRemoveFile: vi.fn(),
   sftpRename: vi.fn(),
   sftpUploadFile: vi.fn(),
+  onSftpTransfer: vi.fn().mockResolvedValue(() => undefined),
 }));
 
 function renderPane(sessionId?: string) {

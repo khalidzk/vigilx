@@ -151,6 +151,84 @@ async fn sftp_subsystem_browses_and_mutates_files_in_chroot() {
 }
 
 #[tokio::test]
+async fn sftp_chunked_transfer_round_trip_with_progress_and_cancel() {
+    let dir = tempfile::tempdir().expect("临时目录");
+    let fx = fixture(TestServerState {
+        user: TEST_USER.into(),
+        password: TEST_PASSWORD.into(),
+        allowed_public_keys: vec![],
+        sftp_root: Some(dir.path().to_path_buf()),
+        ..Default::default()
+    })
+    .await;
+    let mut session = SshSession::connect(
+        options(fx.port, AuthMethod::Password(TEST_PASSWORD.to_string())),
+        fx.known_hosts.clone(),
+    )
+    .await
+    .expect("连接必须成功");
+    let channel = session
+        .open_session_channel()
+        .await
+        .expect("打开 sftp 通道");
+    let sftp = SftpClient::open(channel).await.expect("sftp 握手必须成功");
+
+    let upload_dir = tempfile::tempdir().expect("本地上传目录");
+    let source: Vec<u8> = (0..256 * 1024u32)
+        .map(|index| (index % 251) as u8)
+        .collect();
+    let local_source = upload_dir.path().join("source.bin");
+    std::fs::write(&local_source, &source).expect("写本地上传文件");
+
+    let progress: std::sync::Mutex<Vec<(u64, Option<u64>)>> = std::sync::Mutex::new(Vec::new());
+    let uploaded = sftp
+        .upload_from_file(
+            &local_source,
+            "/uploaded.bin",
+            &|done, total| {
+                progress.lock().unwrap().push((done, total));
+            },
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .await
+        .expect("上传必须成功");
+    assert_eq!(uploaded, source.len() as u64);
+    let remote_bytes = sftp.read_file("/uploaded.bin").await.expect("读远端");
+    assert_eq!(remote_bytes, source);
+    {
+        let seen = progress.lock().unwrap();
+        assert!(seen.len() >= 2, "必须有多块进度");
+        assert_eq!(seen.last().expect("最后一块").0, source.len() as u64);
+    }
+
+    let download_dir = tempfile::tempdir().expect("本地下载目录");
+    let local_target = download_dir.path().join("downloaded.bin");
+    let downloaded = sftp
+        .download_to_file(
+            "/uploaded.bin",
+            &local_target,
+            &|_done, _total| {},
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .await
+        .expect("下载必须成功");
+    assert_eq!(downloaded, source.len() as u64);
+    assert_eq!(std::fs::read(&local_target).expect("读下载文件"), source);
+
+    let cancelled = std::sync::atomic::AtomicBool::new(true);
+    let partial = download_dir.path().join("partial.bin");
+    let error = sftp
+        .download_to_file("/uploaded.bin", &partial, &|_, _| {}, &cancelled)
+        .await
+        .expect_err("取消必须中止");
+    assert_eq!(error.code(), vigilx_core::error::CODE_SFTP_CANCELLED);
+    assert!(!partial.exists(), "取消后半成品必须清理");
+
+    sftp.close().await.expect("close");
+    session.disconnect().await;
+}
+
+#[tokio::test]
 async fn public_key_auth_succeeds() {
     let mut rng = rand::rng();
     let key = russh::keys::PrivateKey::random(&mut rng, russh::keys::Algorithm::Ed25519)

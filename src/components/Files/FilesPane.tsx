@@ -4,7 +4,7 @@ import { useI18n } from "../../lib/i18n";
 import { describeError } from "../../lib/ipc/errors";
 import {
   localReadDir,
-  sftpDownloadFile,
+  sftpEnqueueDownload,
   sftpHome,
   sftpMkdir,
   sftpOpen,
@@ -12,9 +12,12 @@ import {
   sftpRemoveDir,
   sftpRemoveFile,
   sftpRename,
-  sftpUploadFile,
+  sftpEnqueueUpload,
+  sftpCancelTransfer,
+  onSftpTransfer,
   type LocalEntry,
   type SftpEntry,
+  type TransferState,
 } from "../../lib/ipc/sftp";
 
 interface FilesPaneProps {
@@ -37,6 +40,7 @@ const FilesPane: Component<FilesPaneProps> = (props) => {
   const [selectedLocal, setSelectedLocal] = createSignal<string | null>(null);
   const [localError, setLocalError] = createSignal<PanelError>(null);
   const [busy, setBusy] = createSignal(false);
+  const [transfers, setTransfers] = createSignal<TransferState[]>([]);
 
   const loadLocal = async (path: string) => {
     try {
@@ -86,6 +90,24 @@ const FilesPane: Component<FilesPaneProps> = (props) => {
     },
   );
 
+  // 订阅传输状态事件；cleanup 由 effect 生命周期调用（unlisten 在异步注册后落位）。
+  createEffect(
+    () => 1,
+    () => {
+      let unlisten: (() => void) | undefined;
+      void onSftpTransfer((state) => {
+        setTransfers((list) => {
+          const index = list.findIndex((item) => item.id === state.id);
+          if (index === -1) return [...list, state];
+          const next = [...list];
+          next[index] = state;
+          return next;
+        });
+      });
+      return () => unlisten?.();
+    },
+  );
+
   createEffect(
     () => 1,
     () => {
@@ -115,7 +137,7 @@ const FilesPane: Component<FilesPaneProps> = (props) => {
       const entry = selectedRemoteEntry();
       const id = sftpId();
       if (!entry || entry.kind === "Dir" || id === undefined) return;
-      await sftpDownloadFile(id, remoteJoin(entry.name), localJoin(localPath(), entry.name));
+      await sftpEnqueueDownload(id, remoteJoin(entry.name), localJoin(localPath(), entry.name));
       await loadLocal(localPath());
     });
 
@@ -124,7 +146,7 @@ const FilesPane: Component<FilesPaneProps> = (props) => {
       const entry = selectedLocalEntry();
       const id = sftpId();
       if (!entry || entry.kind === "Dir" || id === undefined) return;
-      await sftpUploadFile(id, localJoin(localPath(), entry.name), remoteJoin(entry.name));
+      await sftpEnqueueUpload(id, localJoin(localPath(), entry.name), remoteJoin(entry.name));
       await loadRemote(remotePath());
     });
 
@@ -280,6 +302,42 @@ const FilesPane: Component<FilesPaneProps> = (props) => {
                 </button>
               </div>
             </div>
+          </div>
+          <div class="files-transfers">
+            <span class="files-label">{t("transfers.title")}</span>
+            <ul class="files-list">
+              <For each={transfers()}>
+                {(transfer) => (
+                  <li class="files-transfer" data-state={transfer.state}>
+                    <span class="files-name">{transfer.remotePath}</span>
+                    <span class="files-size">
+                      {t(
+                        `transfers.state.${transfer.state as
+                          | "queued"
+                          | "running"
+                          | "completed"
+                          | "failed"
+                          | "cancelled"}`,
+                      )}
+                      {transfer.totalBytes !== null
+                        ? ` ${Math.round((transfer.bytesDone / transfer.totalBytes) * 100)}%`
+                        : ""}
+                    </span>
+                    <Show when={transfer.state === "queued" || transfer.state === "running"}>
+                      <button
+                        type="button"
+                        onClick={() => void sftpCancelTransfer(transfer.id)}
+                      >
+                        {t("transfers.cancel")}
+                      </button>
+                    </Show>
+                  </li>
+                )}
+              </For>
+              <Show when={transfers().length === 0}>
+                <li class="files-row files-empty">{t("transfers.empty")}</li>
+              </Show>
+            </ul>
           </div>
         </Show>
       </Show>

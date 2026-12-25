@@ -46,6 +46,7 @@ pub const CODE_SSH_SESSION_NOT_FOUND: &str = "ssh.session_not_found";
 pub const CODE_SSH_CONFIG_INVALID: &str = "ssh.config_invalid";
 pub const CODE_SFTP_NOT_CONNECTED: &str = "sftp.not_connected";
 pub const CODE_SFTP_OPERATION_FAILED: &str = "sftp.operation_failed";
+pub const CODE_SFTP_CANCELLED: &str = "sftp.cancelled";
 pub const CODE_CREDENTIAL_STORE_FAILED: &str = "credential.store_failed";
 pub const CODE_CREDENTIAL_NOT_FOUND: &str = "credential.not_found";
 
