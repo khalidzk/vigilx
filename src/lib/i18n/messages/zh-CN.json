@@ -16,7 +16,7 @@
   "terminal.status.connected": "已连接",
   "terminal.status.closed": "已断开",
   "terminal.status.closedMessage": "连接已关闭",
-  "status.m0": "M0 桌面验证",
+  "status.workbench": "M1 工作台",
   "terminal.status.failed": "连接失败",
   "terminal.renderer.webgl": "WebGL 渲染",
   "terminal.renderer.builtin": "内建渲染",
@@ -120,10 +120,13 @@
   "monitor.offline": "未连接",
   "monitor.address": "地址",
   "monitor.uptime": "运行时长",
+  "monitor.uptime.days": "{days} 天 {hours} 小时",
+  "monitor.uptime.hours": "{hours} 小时 {minutes} 分",
   "monitor.cpu": "CPU 使用率",
   "monitor.normal": "正常",
   "monitor.memory": "内存使用",
   "monitor.disk": "磁盘",
   "monitor.network": "网络流量",
+  "monitor.failedServices": "失败服务：{services}",
   "monitor.degraded": "降级探针：{probes}"
 }
