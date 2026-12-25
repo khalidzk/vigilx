@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+use vigilx_core::ssh::sftp::SftpEntryKind;
 
 /// 连接请求。**不实现 Debug**（含密码 / 口令），日志只允许打印 host/port/user。
 #[derive(Clone, Deserialize, TS)]
@@ -145,6 +146,18 @@ pub struct TransferState {
     pub total_bytes: Option<u64>,
     pub error: Option<String>,
 }
+
+/// 本地目录条目（双栏的本地侧）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub struct LocalEntry {
+    pub name: String,
+    pub kind: SftpEntryKind,
+    #[ts(type = "number | null")]
+    pub size: Option<u64>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::AppInfo;

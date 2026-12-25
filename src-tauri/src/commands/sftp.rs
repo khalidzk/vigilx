@@ -1,7 +1,5 @@
 //! SFTP 命令：打开 / 关闭会话与目录级浏览操作（传输队列在 S4 后续 PR）。
-use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
-use ts_rs::TS;
 use vigilx_core::error::{VigilxError, CODE_INTERNAL, CODE_IO};
 use vigilx_core::ssh::sftp::SftpClient;
 use vigilx_core::ssh::sftp::{SftpEntry, SftpEntryKind};
@@ -179,15 +177,7 @@ pub async fn audit_export(
     sessions.audit.export_to(Path::new(&target_path))
 }
 
-/// 本地目录条目（双栏的本地侧）。
-#[derive(Clone, Debug, Serialize, TS)]
-#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
-pub struct LocalEntry {
-    pub name: String,
-    pub kind: SftpEntryKind,
-    #[ts(type = "number | null")]
-    pub size: Option<u64>,
-}
+pub use crate::ipc::models::LocalEntry;
 
 fn local_kind(metadata: &std::fs::Metadata) -> SftpEntryKind {
     if metadata.is_dir() {
