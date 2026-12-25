@@ -5,6 +5,7 @@ import { FilesIcon, MonitorIcon, SettingsIcon, TerminalIcon, TransferIcon } from
 
 interface IconRailProps {
   active?: "terminal" | "files" | "monitor" | "transfer" | "settings";
+  onSelect?: (id: "terminal" | "files") => void;
 }
 
 const IconRail: Component<IconRailProps> = (props) => {
@@ -26,6 +27,7 @@ const IconRail: Component<IconRailProps> = (props) => {
               class={`rail-btn${(props.active ?? "terminal") === item.id ? " active" : ""}`}
               title={t(item.label)}
               type="button"
+              onClick={() => props.onSelect?.(item.id === "files" ? "files" : "terminal")}
             >
               <item.icon />
             </button>

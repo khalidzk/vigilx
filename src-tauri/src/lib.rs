@@ -64,6 +64,7 @@ pub fn run() {
             commands::sftp::sftp_open,
             commands::sftp::sftp_close,
             commands::sftp::sftp_read_dir,
+            commands::sftp::sftp_home,
             commands::sftp::sftp_mkdir,
             commands::sftp::sftp_rename,
             commands::sftp::sftp_remove_file,

@@ -8,6 +8,7 @@ import { mapSshConfigEntries } from "../../lib/hosts/import";
 import type { HostGroup, HostInput, HostRecord } from "../../lib/hosts/model";
 import HostPanel from "../Hosts/HostPanel";
 import HostFormDialog from "../Hosts/HostFormDialog";
+import FilesPane from "../Files/FilesPane";
 import StatusBar from "../StatusBar/StatusBar";
 import IconRail from "../Workbench/IconRail";
 import WorkspaceTabs from "../Workbench/WorkspaceTabs";
@@ -36,6 +37,7 @@ const AppShell: Component<AppShellProps> = (props) => {
   const [dialogGroupId, setDialogGroupId] = createSignal<string | null>(null);
   const [savingHost, setSavingHost] = createSignal(false);
   const [importing, setImporting] = createSignal(false);
+  const [view, setView] = createSignal<"terminal" | "files">("terminal");
 
   const selectedHost = () =>
     hosts().find((host) => host.id === selectedHostId()) ?? null;
@@ -184,7 +186,10 @@ const AppShell: Component<AppShellProps> = (props) => {
 
   return (
     <div class="app-shell" data-theme-mode={props.activeTheme}>
-      <IconRail active="terminal" />
+      <IconRail
+        active={view() === "files" ? "files" : "terminal"}
+        onSelect={(id) => setView(id)}
+      />
       <aside class="app-panel host-panel">
         <HostPanel
           busy={hostsBusy()}
@@ -205,9 +210,16 @@ const AppShell: Component<AppShellProps> = (props) => {
       <main class="app-session">
         <WorkspaceTabs hostname={selectedHostname()} connected={Boolean(sessionId())} />
         <div class="terminal-area">
-          <Loading fallback={<section class="terminal-placeholder">...</section>}>
-            <TerminalPane sessionId={sessionId()} />
-          </Loading>
+          <Show
+            when={view() === "terminal"}
+            fallback={
+              <FilesPane sessionId={sessionId()} />
+            }
+          >
+            <Loading fallback={<section class="terminal-placeholder">...</section>}>
+              <TerminalPane sessionId={sessionId()} />
+            </Loading>
+          </Show>
         </div>
         <CommandBar />
       </main>

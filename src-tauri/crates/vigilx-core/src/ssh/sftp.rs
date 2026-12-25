@@ -99,6 +99,32 @@ impl SftpClient {
             .map_err(|error| map_client_error(error, "sftp remove_dir failed"))
     }
 
+    /// 整文件读取（PR-B 单文件传输用；大文件分片与断点续传在 PR-C）。
+    pub async fn read_file(&self, path: &str) -> Result<Vec<u8>, VigilxError> {
+        self.session
+            .read(path)
+            .await
+            .map_err(|error| map_client_error(error, "sftp read_file failed"))
+    }
+
+    /// 整文件写入（覆盖远端同名文件）。
+    pub async fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), VigilxError> {
+        self.session
+            .write(path, bytes)
+            .await
+            .map_err(|error| map_client_error(error, "sftp write_file failed"))
+    }
+
+    /// 远端文件大小（进度与覆盖确认用）；缺失返回 None。
+    pub async fn file_size(&self, path: &str) -> Result<Option<u64>, VigilxError> {
+        let metadata = self
+            .session
+            .metadata(path)
+            .await
+            .map_err(|error| map_client_error(error, "sftp metadata failed"))?;
+        Ok(metadata.size)
+    }
+
     /// 服务器端 home 目录（展开 `.`），用作双栏初始路径；服务器不支持该扩展时返回 None。
     pub async fn home(&self) -> Result<String, VigilxError> {
         let expanded = self

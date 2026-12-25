@@ -1,0 +1,310 @@
+import { createEffect, createSignal, For, Show } from "solid-js";
+import type { Component } from "solid-js";
+import { useI18n } from "../../lib/i18n";
+import { describeError } from "../../lib/ipc/errors";
+import {
+  localReadDir,
+  sftpDownloadFile,
+  sftpHome,
+  sftpMkdir,
+  sftpOpen,
+  sftpReadDir,
+  sftpRemoveDir,
+  sftpRemoveFile,
+  sftpRename,
+  sftpUploadFile,
+  type LocalEntry,
+  type SftpEntry,
+} from "../../lib/ipc/sftp";
+
+interface FilesPaneProps {
+  sessionId?: string;
+}
+
+type PanelError = string | null;
+
+/** S4 双栏文件面板：本地 ↔ 远程浏览与文件级操作（传输队列 / 远程编辑在后续 PR）。 */
+const FilesPane: Component<FilesPaneProps> = (props) => {
+  const { t, hasMessage } = useI18n();
+  const [sftpId, setSftpId] = createSignal<number>();
+  const [openError, setOpenError] = createSignal<PanelError>(null);
+  const [remotePath, setRemotePath] = createSignal("/");
+  const [remoteEntries, setRemoteEntries] = createSignal<SftpEntry[]>([]);
+  const [selectedRemote, setSelectedRemote] = createSignal<string | null>(null);
+  const [remoteError, setRemoteError] = createSignal<PanelError>(null);
+  const [localPath, setLocalPath] = createSignal("");
+  const [localEntries, setLocalEntries] = createSignal<LocalEntry[]>([]);
+  const [selectedLocal, setSelectedLocal] = createSignal<string | null>(null);
+  const [localError, setLocalError] = createSignal<PanelError>(null);
+  const [busy, setBusy] = createSignal(false);
+
+  const loadLocal = async (path: string) => {
+    try {
+      const entries = await localReadDir(path);
+      setLocalEntries(entries);
+      setLocalPath(path);
+      setSelectedLocal(null);
+      setLocalError(null);
+    } catch (caught) {
+      setLocalError(describeError(caught, t, hasMessage));
+    }
+  };
+
+  const loadRemote = async (path: string) => {
+    const id = sftpId();
+    if (id === undefined) return;
+    try {
+      const entries = await sftpReadDir(id, path);
+      setRemoteEntries(entries);
+      setRemotePath(path);
+      setSelectedRemote(null);
+      setRemoteError(null);
+    } catch (caught) {
+      setRemoteError(describeError(caught, t, hasMessage));
+    }
+  };
+
+  createEffect(
+    () => ({ sessionId: props.sessionId }),
+    ({ sessionId }) => {
+      if (!sessionId) {
+        setSftpId(undefined);
+        return;
+      }
+      void (async () => {
+        try {
+          const opened = await sftpOpen(sessionId);
+          setSftpId(opened.sftpId);
+          setOpenError(null);
+          const home = await sftpHome(opened.sftpId);
+          setRemotePath(home);
+          await loadRemote(home);
+        } catch (caught) {
+          setOpenError(describeError(caught, t, hasMessage));
+        }
+      })();
+    },
+  );
+
+  createEffect(
+    () => 1,
+    () => {
+      queueMicrotask(() => void loadLocal(""));
+    },
+  );
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await action();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remoteJoin = (name: string) =>
+    remotePath().endsWith("/") ? remotePath() + name : remotePath() + "/" + name;
+
+  const selectedRemoteEntry = () =>
+    remoteEntries().find((entry) => entry.name === selectedRemote()) ?? null;
+  const selectedLocalEntry = () =>
+    localEntries().find((entry) => entry.name === selectedLocal()) ?? null;
+
+  const downloadSelected = () =>
+    run(async () => {
+      const entry = selectedRemoteEntry();
+      const id = sftpId();
+      if (!entry || entry.kind === "Dir" || id === undefined) return;
+      await sftpDownloadFile(id, remoteJoin(entry.name), localJoin(localPath(), entry.name));
+      await loadLocal(localPath());
+    });
+
+  const uploadSelected = () =>
+    run(async () => {
+      const entry = selectedLocalEntry();
+      const id = sftpId();
+      if (!entry || entry.kind === "Dir" || id === undefined) return;
+      await sftpUploadFile(id, localJoin(localPath(), entry.name), remoteJoin(entry.name));
+      await loadRemote(remotePath());
+    });
+
+  const newFolder = () =>
+    run(async () => {
+      const id = sftpId();
+      if (id === undefined) return;
+      const name = window.prompt(t("files.newFolderPrompt"))?.trim();
+      if (!name) return;
+      await sftpMkdir(id, remoteJoin(name));
+      await loadRemote(remotePath());
+    });
+
+  const renameSelected = () =>
+    run(async () => {
+      const entry = selectedRemoteEntry();
+      const id = sftpId();
+      if (!entry || id === undefined) return;
+      const nextName = window.prompt(t("files.renamePrompt", { name: entry.name }))?.trim();
+      if (!nextName || nextName === entry.name) return;
+      await sftpRename(id, remoteJoin(entry.name), remoteJoin(nextName));
+      await loadRemote(remotePath());
+    });
+
+  const deleteSelected = () =>
+    run(async () => {
+      const entry = selectedRemoteEntry();
+      const id = sftpId();
+      if (!entry || id === undefined) return;
+      if (!window.confirm(t("files.deleteConfirm", { name: entry.name }))) return;
+      const target = remoteJoin(entry.name);
+      await (entry.kind === "Dir" ? sftpRemoveDir(id, target) : sftpRemoveFile(id, target));
+      await loadRemote(remotePath());
+    });
+
+  return (
+    <section class="files-pane" data-ui="files-pane">
+      <Show when={props.sessionId} fallback={<p class="files-hint">{t("files.notConnected")}</p>}>
+        <Show when={openError() === null} fallback={<p class="files-hint">{openError()}</p>}>
+          <div class="files-columns">
+            <div class="files-column">
+              <header class="files-head">
+                <span class="files-label">{t("files.local")}</span>
+                <div class="files-path">
+                  <input
+                    value={localPath()}
+                    aria-label={t("files.localPath")}
+                    onChange={(event) => void loadLocal(event.currentTarget.value)}
+                  />
+                  <button type="button" onClick={() => void loadLocal(localParent(localPath()))}>
+                    {t("files.parent")}
+                  </button>
+                </div>
+              </header>
+              <Show when={localError()}>
+                <p class="files-error">{localError()}</p>
+              </Show>
+              <ul class="files-list">
+                <For each={localEntries()}>
+                  {(entry) => (
+                    <li>
+                      <button
+                        type="button"
+                        class={`files-row${selectedLocal() === entry.name ? " selected" : ""}`}
+                        onClick={() => {
+                          setSelectedLocal(entry.name);
+                          if (entry.kind === "Dir") void loadLocal(localJoin(localPath(), entry.name));
+                        }}
+                      >
+                        <span class="files-name">{entry.name}</span>
+                        <span class="files-size">
+                          {entry.kind === "Dir" ? "—" : String(entry.size ?? "—")}
+                        </span>
+                      </button>
+                    </li>
+                  )}
+                </For>
+                <Show when={localEntries().length === 0}>
+                  <li class="files-row files-empty">{t("files.empty")}</li>
+                </Show>
+              </ul>
+              <div class="files-actions">
+                <button type="button" disabled={busy()} onClick={() => void uploadSelected()}>
+                  {t("files.upload")}
+                </button>
+              </div>
+            </div>
+            <div class="files-column">
+              <header class="files-head">
+                <span class="files-label">{t("files.remote")}</span>
+                <div class="files-path">
+                  <input
+                    value={remotePath()}
+                    aria-label={t("files.remotePath")}
+                    onChange={(event) => void loadRemote(event.currentTarget.value)}
+                  />
+                  <button type="button" onClick={() => void loadRemote(parentPath(remotePath()))}>
+                    {t("files.parent")}
+                  </button>
+                </div>
+              </header>
+              <Show when={remoteError()}>
+                <p class="files-error">{remoteError()}</p>
+              </Show>
+              <ul class="files-list">
+                <For each={remoteEntries()}>
+                  {(entry) => (
+                    <li>
+                      <button
+                        type="button"
+                        class={`files-row${selectedRemote() === entry.name ? " selected" : ""}`}
+                        onClick={() => {
+                          setSelectedRemote(entry.name);
+                          if (entry.kind === "Dir") void loadRemote(remoteJoin(entry.name));
+                        }}
+                      >
+                        <span class="files-name">{entry.name}</span>
+                        <span class="files-size">
+                          {entry.kind === "Dir" ? "—" : String(entry.size ?? "—")}
+                        </span>
+                      </button>
+                    </li>
+                  )}
+                </For>
+                <Show when={remoteEntries().length === 0}>
+                  <li class="files-row files-empty">{t("files.empty")}</li>
+                </Show>
+              </ul>
+              <div class="files-actions">
+                <button type="button" disabled={busy()} onClick={() => void newFolder()}>
+                  {t("files.newFolder")}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy() || !selectedRemote()}
+                  onClick={() => void renameSelected()}
+                >
+                  {t("files.rename")}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy() || !selectedRemote()}
+                  onClick={() => void deleteSelected()}
+                >
+                  {t("files.delete")}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy() || !selectedRemoteEntry() || selectedRemoteEntry()?.kind === "Dir"}
+                  onClick={() => void downloadSelected()}
+                >
+                  {t("files.download")}
+                </button>
+              </div>
+            </div>
+          </div>
+        </Show>
+      </Show>
+    </section>
+  );
+};
+
+export default FilesPane;
+
+function parentPath(path: string): string {
+  const normalized = path.replace(/\\/g, "/");
+  const withoutTrailing = normalized.replace(/\/+$/, "");
+  const cut = withoutTrailing.lastIndexOf("/");
+  if (cut <= 0) return "/";
+  return withoutTrailing.slice(0, cut);
+}
+
+function localParent(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  const cut = Math.max(trimmed.lastIndexOf("\\"), trimmed.lastIndexOf("/"));
+  return cut <= 0 ? trimmed : trimmed.slice(0, cut);
+}
+
+function localJoin(base: string, name: string): string {
+  const separator = base.includes("\\") ? "\\" : "/";
+  const trimmed = /[\\/]$/.test(base) ? base : base + separator;
+  return trimmed + name;
+}
