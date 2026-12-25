@@ -162,7 +162,7 @@ jobs:
           VERSION: ${{ needs.guard.outputs.version }}
         run: |
           set -euo pipefail
-          (cd dist && find . -type f ! -name '*.sig' -exec sha256sum {} \; | sed 's#  \./#  #' | sort -k2 > ../SHA256SUMS.txt)
+          node scripts/ci/release-checksums.mjs --dir dist --out SHA256SUMS.txt
           cat SHA256SUMS.txt
           node scripts/ci/release-artifacts.mjs --dir dist --out artifacts.json
           node scripts/ci/release-channels.mjs --version "$VERSION" --tag "$TAG" --repo "$GITHUB_REPOSITORY" --notes "VigilX $TAG (edge)" --artifacts artifacts.json --out daily.json

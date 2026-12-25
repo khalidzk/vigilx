@@ -2,7 +2,7 @@
 // 把 dist/ 里的安装包与 .sig 映射为更新器平台清单：[{ platform, file, signature }]。
 // 平台判定按文件名后缀；同一平台多文件时优先更新器实际下载的包（NSIS setup.exe / app.tar.gz / AppImage.tar.gz）。
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const RULES = [
@@ -20,7 +20,9 @@ export function mapArtifacts(files, readSignature) {
     if (!files.includes(signatureFile)) {
       throw new Error(`${file} 缺少签名文件 ${signatureFile}（未签名更新包禁止发布）`);
     }
-    artifacts.push({ platform: rule.platform, file, signature: readSignature(signatureFile).trim() });
+    // file 必须是扁平资产名：gh release upload 后 GitHub 上的资产名不含目录，
+    // 带 `nsis/` 前缀的更新器 URL 是 404（读签名仍用完整相对路径）。
+    artifacts.push({ platform: rule.platform, file: basename(file), signature: readSignature(signatureFile).trim() });
   }
   return artifacts;
 }
