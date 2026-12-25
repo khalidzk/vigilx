@@ -129,7 +129,7 @@ impl AppInfo {
 /// 一次文件传输的实时状态（`sftp://transfer` 事件与列表命令共用）。
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "../../../../../../src/lib/ipc/bindings/")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
 pub struct TransferState {
     #[ts(type = "number")]
     pub id: u64,

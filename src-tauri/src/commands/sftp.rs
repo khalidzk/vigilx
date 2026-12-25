@@ -181,7 +181,7 @@ pub async fn audit_export(
 
 /// 本地目录条目（双栏的本地侧）。
 #[derive(Clone, Debug, Serialize, TS)]
-#[ts(export, export_to = "../../../../../../src/lib/ipc/bindings/")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
 pub struct LocalEntry {
     pub name: String,
     pub kind: SftpEntryKind,
