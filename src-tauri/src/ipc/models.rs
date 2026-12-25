@@ -1,6 +1,17 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+/// SFTP 目录条目类型（Dir / File / Symlink / Other）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub enum SftpEntryKind {
+    Dir,
+    File,
+    Symlink,
+    Other,
+}
+
 /// 连接请求。**不实现 Debug**（含密码 / 口令），日志只允许打印 host/port/user。
 #[derive(Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -68,6 +79,15 @@ pub struct PtyOpened {
     pub channel_id: u64,
 }
 
+/// SFTP 会话打开结果。
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub struct SftpOpened {
+    #[ts(type = "number")]
+    pub sftp_id: u64,
+}
+
 /// `terminal://output` 事件载荷；二进制安全（base64），由前端解码后写入 xterm。
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -115,6 +135,37 @@ impl AppInfo {
             .to_string(),
         }
     }
+}
+
+/// 一次文件传输的实时状态（`sftp://transfer` 事件与列表命令共用）。
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub struct TransferState {
+    #[ts(type = "number")]
+    pub id: u64,
+    /// `download` 或 `upload`
+    pub kind: String,
+    pub remote_path: String,
+    pub local_path: String,
+    /// `queued` | `running` | `completed` | `failed` | `cancelled`
+    pub state: String,
+    #[ts(type = "number")]
+    pub bytes_done: u64,
+    #[ts(type = "number | null")]
+    pub total_bytes: Option<u64>,
+    pub error: Option<String>,
+}
+
+/// 本地目录条目（双栏的本地侧）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub struct LocalEntry {
+    pub name: String,
+    pub kind: SftpEntryKind,
+    #[ts(type = "number | null")]
+    pub size: Option<u64>,
 }
 
 #[cfg(test)]

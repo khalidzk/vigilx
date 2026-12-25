@@ -11,6 +11,7 @@ use vigilx_core::error::{
 };
 use vigilx_core::ssh::known_hosts::KnownHosts;
 use vigilx_core::ssh::session::{AuthMethod, ConnectOptions, SshSession};
+use vigilx_core::ssh::sftp::SftpClient;
 
 use support::{start_test_server, TestServerState, TEST_PASSWORD, TEST_USER};
 
@@ -90,6 +91,141 @@ async fn wrong_password_is_rejected_with_auth_failed_code() {
         matches!(&error, VigilxError::Coded { code, .. } if *code == CODE_SSH_AUTH_FAILED),
         "unexpected error: {error}"
     );
+}
+
+#[tokio::test]
+async fn sftp_subsystem_browses_and_mutates_files_in_chroot() {
+    let dir = tempfile::tempdir().expect("临时目录");
+    std::fs::write(dir.path().join("hello.txt"), b"hello sftp").expect("seed 文件");
+    std::fs::create_dir(dir.path().join("seed-dir")).expect("seed 目录");
+    let fx = fixture(TestServerState {
+        user: TEST_USER.into(),
+        password: TEST_PASSWORD.into(),
+        allowed_public_keys: vec![],
+        sftp_root: Some(dir.path().to_path_buf()),
+        ..Default::default()
+    })
+    .await;
+    let mut session = SshSession::connect(
+        options(fx.port, AuthMethod::Password(TEST_PASSWORD.to_string())),
+        fx.known_hosts.clone(),
+    )
+    .await
+    .expect("密码认证必须成功");
+
+    let channel = session
+        .open_session_channel()
+        .await
+        .expect("打开 sftp 通道");
+    let sftp = SftpClient::open(channel).await.expect("sftp 握手必须成功");
+
+    let entries = sftp.read_dir("/").await.expect("读取根目录");
+    let mut names = entries
+        .iter()
+        .map(|entry| entry.name.as_str())
+        .collect::<Vec<_>>();
+    names.sort_unstable();
+    assert_eq!(names, vec!["hello.txt", "seed-dir"]);
+    let seeded = entries
+        .iter()
+        .find(|entry| entry.name == "hello.txt")
+        .expect("条目存在");
+    assert_eq!(seeded.kind, vigilx_core::ssh::sftp::SftpEntryKind::File);
+    assert_eq!(seeded.size, Some(10));
+
+    sftp.mkdir("/made-by-test").await.expect("mkdir");
+    sftp.rename("/hello.txt", "/made-by-test/renamed.txt")
+        .await
+        .expect("rename");
+    sftp.remove_file("/made-by-test/renamed.txt")
+        .await
+        .expect("remove_file");
+    sftp.remove_dir("/made-by-test").await.expect("remove_dir");
+
+    let entries = sftp.read_dir("/").await.expect("再次读取根目录");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].name, "seed-dir");
+
+    sftp.close().await.expect("close");
+    session.disconnect().await;
+}
+
+#[tokio::test]
+async fn sftp_chunked_transfer_round_trip_with_progress_and_cancel() {
+    let dir = tempfile::tempdir().expect("临时目录");
+    let fx = fixture(TestServerState {
+        user: TEST_USER.into(),
+        password: TEST_PASSWORD.into(),
+        allowed_public_keys: vec![],
+        sftp_root: Some(dir.path().to_path_buf()),
+        ..Default::default()
+    })
+    .await;
+    let mut session = SshSession::connect(
+        options(fx.port, AuthMethod::Password(TEST_PASSWORD.to_string())),
+        fx.known_hosts.clone(),
+    )
+    .await
+    .expect("连接必须成功");
+    let channel = session
+        .open_session_channel()
+        .await
+        .expect("打开 sftp 通道");
+    let sftp = SftpClient::open(channel).await.expect("sftp 握手必须成功");
+
+    let upload_dir = tempfile::tempdir().expect("本地上传目录");
+    let source: Vec<u8> = (0..256 * 1024u32)
+        .map(|index| (index % 251) as u8)
+        .collect();
+    let local_source = upload_dir.path().join("source.bin");
+    std::fs::write(&local_source, &source).expect("写本地上传文件");
+
+    let progress: std::sync::Mutex<Vec<(u64, Option<u64>)>> = std::sync::Mutex::new(Vec::new());
+    let uploaded = sftp
+        .upload_from_file(
+            &local_source,
+            "/uploaded.bin",
+            &|done, total| {
+                progress.lock().unwrap().push((done, total));
+            },
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .await
+        .expect("上传必须成功");
+    assert_eq!(uploaded, source.len() as u64);
+    let remote_bytes = sftp.read_file("/uploaded.bin").await.expect("读远端");
+    assert_eq!(remote_bytes, source);
+    {
+        let seen = progress.lock().unwrap();
+        assert!(seen.len() >= 2, "必须有多块进度");
+        assert_eq!(seen.last().expect("最后一块").0, source.len() as u64);
+    }
+
+    let download_dir = tempfile::tempdir().expect("本地下载目录");
+    let local_target = download_dir.path().join("downloaded.bin");
+    let downloaded = sftp
+        .download_to_file(
+            "/uploaded.bin",
+            &local_target,
+            &|_done, _total| {},
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .await
+        .expect("下载必须成功");
+    assert_eq!(downloaded, source.len() as u64);
+    assert_eq!(std::fs::read(&local_target).expect("读下载文件"), source);
+
+    let cancelled = std::sync::atomic::AtomicBool::new(true);
+    let partial = download_dir.path().join("partial.bin");
+    let error = sftp
+        .download_to_file("/uploaded.bin", &partial, &|_, _| {}, &cancelled)
+        .await
+        .expect_err("取消必须中止");
+    assert_eq!(error.code(), vigilx_core::error::CODE_SFTP_CANCELLED);
+    assert!(!partial.exists(), "取消后半成品必须清理");
+
+    sftp.close().await.expect("close");
+    session.disconnect().await;
 }
 
 #[tokio::test]

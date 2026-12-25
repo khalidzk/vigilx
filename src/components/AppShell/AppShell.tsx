@@ -1,6 +1,7 @@
-import { createRenderEffect, createSignal, lazy, Loading, Show, type Component } from "solid-js";
+import { createEffect, createRenderEffect, createSignal, lazy, Loading, Show, type Component } from "solid-js";
 import { useI18n } from "../../lib/i18n";
 import { describeError } from "../../lib/ipc/errors";
+import { onAuditUnhealthy } from "../../lib/ipc/audit";
 import { connectSsh, type ConnectRequest } from "../../lib/ipc/ssh";
 import { importSshConfig } from "../../lib/ipc/ssh-config";
 import { hostRepository, resolveConnectRequest } from "../../lib/hosts/repository";
@@ -8,6 +9,7 @@ import { mapSshConfigEntries } from "../../lib/hosts/import";
 import type { HostGroup, HostInput, HostRecord } from "../../lib/hosts/model";
 import HostPanel from "../Hosts/HostPanel";
 import HostFormDialog from "../Hosts/HostFormDialog";
+import FilesPane from "../Files/FilesPane";
 import StatusBar from "../StatusBar/StatusBar";
 import IconRail from "../Workbench/IconRail";
 import WorkspaceTabs from "../Workbench/WorkspaceTabs";
@@ -36,6 +38,21 @@ const AppShell: Component<AppShellProps> = (props) => {
   const [dialogGroupId, setDialogGroupId] = createSignal<string | null>(null);
   const [savingHost, setSavingHost] = createSignal(false);
   const [importing, setImporting] = createSignal(false);
+  const [view, setView] = createSignal<"terminal" | "files">("terminal");
+  const [auditBroken, setAuditBroken] = createSignal(false);
+
+  // 审计写入失败 → 状态栏告警（进程内一次性订阅）。
+  createEffect(
+    () => 1,
+    () => {
+      let unlisten: (() => void) | undefined;
+      void onAuditUnhealthy(() => setAuditBroken(true)).then((fn) => {
+        unlisten = fn;
+      });
+      return () => unlisten?.();
+    },
+  );
+
 
   const selectedHost = () =>
     hosts().find((host) => host.id === selectedHostId()) ?? null;
@@ -184,7 +201,10 @@ const AppShell: Component<AppShellProps> = (props) => {
 
   return (
     <div class="app-shell" data-theme-mode={props.activeTheme}>
-      <IconRail active="terminal" />
+      <IconRail
+        active={view() === "files" ? "files" : "terminal"}
+        onSelect={(id) => setView(id)}
+      />
       <aside class="app-panel host-panel">
         <HostPanel
           busy={hostsBusy()}
@@ -205,9 +225,16 @@ const AppShell: Component<AppShellProps> = (props) => {
       <main class="app-session">
         <WorkspaceTabs hostname={selectedHostname()} connected={Boolean(sessionId())} />
         <div class="terminal-area">
-          <Loading fallback={<section class="terminal-placeholder">...</section>}>
-            <TerminalPane sessionId={sessionId()} />
-          </Loading>
+          <Show
+            when={view() === "terminal"}
+            fallback={
+              <FilesPane sessionId={sessionId()} />
+            }
+          >
+            <Loading fallback={<section class="terminal-placeholder">...</section>}>
+              <TerminalPane sessionId={sessionId()} />
+            </Loading>
+          </Show>
         </div>
         <CommandBar />
       </main>
@@ -217,6 +244,11 @@ const AppShell: Component<AppShellProps> = (props) => {
         sessionId={sessionId()}
         connected={Boolean(sessionId())}
       />
+      <Show when={auditBroken()}>
+        <div class="audit-warning" role="alert">
+          {t("audit.warning")}
+        </div>
+      </Show>
       <StatusBar />
       <Show when={dialogOpen()}>
         <HostFormDialog

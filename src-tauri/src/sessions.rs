@@ -1,13 +1,16 @@
-//! SSH 会话与 PTY 注册表（app 层）。核心连接逻辑在 `vigilx_core::ssh`。
+﻿//! SSH 会话与 PTY 注册表（app 层）。核心连接逻辑在 `vigilx_core::ssh`。
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex};
 
 use tokio::io::{AsyncWrite, AsyncWriteExt};
-use tokio::sync::{mpsc, Mutex};
-use vigilx_core::error::{VigilxError, CODE_SSH_SESSION_NOT_FOUND};
+use tokio::sync::{mpsc, Mutex, Semaphore};
+use vigilx_core::error::{VigilxError, CODE_SFTP_NOT_CONNECTED, CODE_SSH_SESSION_NOT_FOUND};
 use vigilx_core::ssh::known_hosts::KnownHosts;
 use vigilx_core::ssh::session::SshSession;
+use vigilx_core::ssh::sftp::SftpClient;
+
+use crate::ipc::models::TransferState;
 
 pub type BoxedPtyWriter = Box<dyn AsyncWrite + Unpin + Send>;
 
@@ -20,12 +23,30 @@ pub struct PtyHandle {
     pub session_id: String,
 }
 
+/// 一次文件传输的记录：共享实时状态 + 取消标记。
+#[derive(Clone)]
+pub struct TransferRecord {
+    pub session_id: String,
+    pub cancel: Arc<AtomicBool>,
+    pub state: Arc<StdMutex<TransferState>>,
+}
+/// 一个已打开的 SFTP 会话（一个 SSH 会话可有多个）。
+pub struct SftpHandle {
+    pub client: Arc<SftpClient>,
+    pub session_id: String,
+}
+
 pub struct SessionRegistry {
     sessions: Mutex<HashMap<String, Arc<Mutex<SshSession>>>>,
     ptys: Mutex<HashMap<u64, Arc<PtyHandle>>>,
+    transfers: Mutex<HashMap<u64, Arc<TransferRecord>>>,
+    sftps: Mutex<HashMap<u64, Arc<SftpHandle>>>,
     pub known_hosts: Arc<Mutex<KnownHosts>>,
     session_counter: AtomicU64,
     pty_counter: AtomicU64,
+    transfer_counter: AtomicU64,
+    transfer_gate: Arc<Semaphore>,
+    sftp_counter: AtomicU64,
 }
 
 impl SessionRegistry {
@@ -33,9 +54,14 @@ impl SessionRegistry {
         Self {
             sessions: Mutex::new(HashMap::new()),
             ptys: Mutex::new(HashMap::new()),
+            transfers: Mutex::new(HashMap::new()),
+            sftps: Mutex::new(HashMap::new()),
             known_hosts,
             session_counter: AtomicU64::new(1),
             pty_counter: AtomicU64::new(1),
+            transfer_counter: AtomicU64::new(1),
+            transfer_gate: Arc::new(Semaphore::new(3)),
+            sftp_counter: AtomicU64::new(1),
         }
     }
 
@@ -69,6 +95,7 @@ impl SessionRegistry {
         let removed = removed_session.is_some();
         if removed {
             self.close_session_ptys(id).await;
+            self.close_session_sftps(id).await;
             removed_session
                 .expect("已判定存在")
                 .lock()
@@ -98,6 +125,93 @@ impl SessionRegistry {
             }
         }
         closed
+    }
+
+    /// 关闭某会话的全部 SFTP 会话（先通知服务器再移出注册表）；返回关闭数量。
+    pub async fn close_session_sftps(&self, id: &str) -> usize {
+        let sftp_ids: Vec<u64> = {
+            let sftps = self.sftps.lock().await;
+            sftps
+                .iter()
+                .filter(|(_, sftp)| sftp.session_id == id)
+                .map(|(sftp_id, _)| *sftp_id)
+                .collect()
+        };
+        let mut closed = 0;
+        for sftp_id in sftp_ids {
+            let handle = self.sftps.lock().await.get(&sftp_id).cloned();
+            if let Some(sftp) = handle {
+                sftp.client.close().await.ok();
+                self.sftps.lock().await.remove(&sftp_id);
+                closed += 1;
+            }
+        }
+        closed
+    }
+
+    pub fn next_sftp_id(&self) -> u64 {
+        self.sftp_counter.fetch_add(1, Ordering::Relaxed)
+    }
+
+    pub async fn insert_sftp(&self, id: u64, handle: Arc<SftpHandle>) {
+        self.sftps.lock().await.insert(id, handle);
+    }
+
+    pub async fn sftp(&self, id: u64) -> Result<Arc<SftpHandle>, VigilxError> {
+        self.sftps
+            .lock()
+            .await
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| VigilxError::coded(CODE_SFTP_NOT_CONNECTED, format!("sftp-{id}")))
+    }
+
+    pub async fn remove_sftp(&self, id: u64) -> bool {
+        self.sftps.lock().await.remove(&id).is_some()
+    }
+
+    pub fn next_transfer_id(&self) -> u64 {
+        self.transfer_counter.fetch_add(1, Ordering::Relaxed)
+    }
+
+    pub async fn insert_transfer(&self, id: u64, record: TransferRecord) {
+        self.transfers.lock().await.insert(id, Arc::new(record));
+    }
+
+    pub async fn transfer(&self, id: u64) -> Result<Arc<TransferRecord>, VigilxError> {
+        self.transfers
+            .lock()
+            .await
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| VigilxError::coded(CODE_SFTP_NOT_CONNECTED, format!("transfer-{id}")))
+    }
+
+    pub fn transfer_gate(&self) -> Arc<Semaphore> {
+        self.transfer_gate.clone()
+    }
+
+    /// 全部传输状态（按 id 升序）。
+    pub async fn transfer_list(&self) -> Vec<TransferState> {
+        let transfers = self.transfers.lock().await;
+        let mut states: Vec<(u64, TransferState)> = transfers
+            .iter()
+            .map(|(id, record)| (*id, record.state.lock().unwrap().clone()))
+            .collect();
+        states.sort_by_key(|(id, _)| *id);
+        states.into_iter().map(|(_, state)| state).collect()
+    }
+
+    /// 置位取消标记；运行中的传输在下一块边界中止。
+    pub async fn cancel_transfer(&self, id: u64) -> bool {
+        let record = self.transfers.lock().await.get(&id).cloned();
+        match record {
+            Some(record) => {
+                record.cancel.store(true, Ordering::Relaxed);
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn next_pty_id(&self) -> u64 {

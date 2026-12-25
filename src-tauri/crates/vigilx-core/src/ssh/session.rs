@@ -457,6 +457,15 @@ impl SshSession {
         Ok(channel)
     }
 
+    /// 打开干净的 session 通道（SFTP 等子系统握手入口；不走 PTY）。
+    pub async fn open_session_channel(
+        &mut self,
+    ) -> Result<russh::Channel<russh::client::Msg>, VigilxError> {
+        self.handle.channel_open_session().await.map_err(|error| {
+            VigilxError::coded(CODE_SSH_CHANNEL_FAILED, format!("open session: {error}"))
+        })
+    }
+
     pub async fn disconnect(&mut self) {
         let _ = self
             .handle
