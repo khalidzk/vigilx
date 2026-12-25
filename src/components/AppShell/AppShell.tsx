@@ -1,6 +1,7 @@
-import { createRenderEffect, createSignal, lazy, Loading, Show, type Component } from "solid-js";
+import { createEffect, createRenderEffect, createSignal, lazy, Loading, Show, type Component } from "solid-js";
 import { useI18n } from "../../lib/i18n";
 import { describeError } from "../../lib/ipc/errors";
+import { onAuditUnhealthy } from "../../lib/ipc/audit";
 import { connectSsh, type ConnectRequest } from "../../lib/ipc/ssh";
 import { importSshConfig } from "../../lib/ipc/ssh-config";
 import { hostRepository, resolveConnectRequest } from "../../lib/hosts/repository";
@@ -38,6 +39,20 @@ const AppShell: Component<AppShellProps> = (props) => {
   const [savingHost, setSavingHost] = createSignal(false);
   const [importing, setImporting] = createSignal(false);
   const [view, setView] = createSignal<"terminal" | "files">("terminal");
+  const [auditBroken, setAuditBroken] = createSignal(false);
+
+  // 审计写入失败 → 状态栏告警（进程内一次性订阅）。
+  createEffect(
+    () => 1,
+    () => {
+      let unlisten: (() => void) | undefined;
+      void onAuditUnhealthy(() => setAuditBroken(true)).then((fn) => {
+        unlisten = fn;
+      });
+      return () => unlisten?.();
+    },
+  );
+
 
   const selectedHost = () =>
     hosts().find((host) => host.id === selectedHostId()) ?? null;
@@ -229,6 +244,11 @@ const AppShell: Component<AppShellProps> = (props) => {
         sessionId={sessionId()}
         connected={Boolean(sessionId())}
       />
+      <Show when={auditBroken()}>
+        <div class="audit-warning" role="alert">
+          {t("audit.warning")}
+        </div>
+      </Show>
       <StatusBar />
       <Show when={dialogOpen()}>
         <HostFormDialog

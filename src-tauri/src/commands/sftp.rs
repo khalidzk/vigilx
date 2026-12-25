@@ -78,48 +78,105 @@ pub async fn sftp_home(
 
 #[tauri::command]
 pub async fn sftp_mkdir(
+    app: AppHandle,
     sessions: State<'_, SshSessions>,
     sftp_id: u64,
     path: String,
 ) -> Result<(), VigilxError> {
-    sftp_client(&sessions, sftp_id).await?.mkdir(&path).await
+    let session_id = sftp_session_id(&sessions, sftp_id).await;
+    sftp_client(&sessions, sftp_id).await?.mkdir(&path).await?;
+    crate::audit::record(
+        &app,
+        &sessions.audit,
+        "file_mkdir",
+        &session_id,
+        serde_json::json!({ "path": path }),
+    );
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn sftp_rename(
+    app: AppHandle,
     sessions: State<'_, SshSessions>,
     sftp_id: u64,
     from_path: String,
     to_path: String,
 ) -> Result<(), VigilxError> {
+    let session_id = sftp_session_id(&sessions, sftp_id).await;
     sftp_client(&sessions, sftp_id)
         .await?
         .rename(&from_path, &to_path)
-        .await
+        .await?;
+    crate::audit::record(
+        &app,
+        &sessions.audit,
+        "file_rename",
+        &session_id,
+        serde_json::json!({ "from": from_path, "to": to_path }),
+    );
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn sftp_remove_file(
+    app: AppHandle,
     sessions: State<'_, SshSessions>,
     sftp_id: u64,
     path: String,
 ) -> Result<(), VigilxError> {
+    let session_id = sftp_session_id(&sessions, sftp_id).await;
     sftp_client(&sessions, sftp_id)
         .await?
         .remove_file(&path)
-        .await
+        .await?;
+    crate::audit::record(
+        &app,
+        &sessions.audit,
+        "file_delete",
+        &session_id,
+        serde_json::json!({ "path": path }),
+    );
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn sftp_remove_dir(
+    app: AppHandle,
     sessions: State<'_, SshSessions>,
     sftp_id: u64,
     path: String,
 ) -> Result<(), VigilxError> {
+    let session_id = sftp_session_id(&sessions, sftp_id).await;
     sftp_client(&sessions, sftp_id)
         .await?
         .remove_dir(&path)
+        .await?;
+    crate::audit::record(
+        &app,
+        &sessions.audit,
+        "file_delete",
+        &session_id,
+        serde_json::json!({ "path": path }),
+    );
+    Ok(())
+}
+
+async fn sftp_session_id(sessions: &SshSessions, sftp_id: u64) -> String {
+    sessions
+        .registry
+        .sftp(sftp_id)
         .await
+        .map(|handle| handle.session_id.clone())
+        .unwrap_or_else(|_| "unknown".to_string())
+}
+
+#[tauri::command]
+pub async fn audit_export(
+    sessions: State<'_, SshSessions>,
+    target_path: String,
+) -> Result<u64, VigilxError> {
+    sessions.audit.export_to(Path::new(&target_path))
 }
 
 /// 本地目录条目（双栏的本地侧）。

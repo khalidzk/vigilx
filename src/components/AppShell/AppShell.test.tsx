@@ -4,6 +4,11 @@ import { flush } from "solid-js";
 import { createI18n, I18nProvider } from "../../lib/i18n";
 import AppShell from "./AppShell";
 
+vi.mock("../../lib/ipc/audit", () => ({
+  onAuditUnhealthy: vi.fn().mockResolvedValue(() => undefined),
+  auditExport: vi.fn(),
+}));
+
 describe("AppShell", () => {
   it("renders the three pane layout and terminal in the current locale", async () => {
     const i18n = createI18n("zh-CN");

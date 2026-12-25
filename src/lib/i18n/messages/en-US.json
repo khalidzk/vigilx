@@ -128,6 +128,7 @@
   "transfers.state.completed": "completed",
   "transfers.state.failed": "failed",
   "transfers.state.cancelled": "cancelled",
+  "audit.warning": "Audit log write failed; action records may be missing",
   "cmd.shortcuts": "Shortcuts",
   "cmd.manage": "Manage",
   "cmd.dockerPs": "docker ps",

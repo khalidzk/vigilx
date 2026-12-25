@@ -775,6 +775,18 @@ body {
   word-break: break-all;
 }
 
+.audit-warning {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--space-1);
+  display: flex;
+  justify-content: center;
+  color: var(--status-danger);
+  font-size: 11px;
+  pointer-events: none;
+}
+
 .host-quick {
   border-top: 1px solid var(--border-subtle);
   padding-top: var(--space-2);

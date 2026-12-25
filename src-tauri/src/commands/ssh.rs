@@ -93,6 +93,7 @@ fn jump_hops(request: &ConnectRequest) -> Result<Vec<JumpHop>, VigilxError> {
 /// 连接主机（password / 键盘交互 / 私钥）；主机密钥按 TOFU 校验。
 #[tauri::command]
 pub async fn connect_ssh(
+    app: AppHandle,
     sessions: State<'_, SshSessions>,
     request: ConnectRequest,
 ) -> Result<ConnectResult, VigilxError> {
@@ -117,6 +118,13 @@ pub async fn connect_ssh(
         .registry
         .insert_session(session_id.clone(), session)
         .await;
+    crate::audit::record(
+        &app,
+        &sessions.audit,
+        "session_open",
+        &session_id,
+        serde_json::json!({ "host": request.host, "port": request.port, "user": request.user }),
+    );
     Ok(ConnectResult {
         session_id,
         host: request.host,
@@ -270,8 +278,19 @@ pub async fn close_pty(
 /// 关闭会话（同时断开其全部 PTY）。
 #[tauri::command]
 pub async fn close_session(
+    app: AppHandle,
     sessions: State<'_, SshSessions>,
     session_id: String,
 ) -> Result<bool, VigilxError> {
-    Ok(sessions.registry.remove_session(&session_id).await)
+    let removed = sessions.registry.remove_session(&session_id).await;
+    if removed {
+        crate::audit::record(
+            &app,
+            &sessions.audit,
+            "session_close",
+            &session_id,
+            serde_json::json!({}),
+        );
+    }
+    Ok(removed)
 }

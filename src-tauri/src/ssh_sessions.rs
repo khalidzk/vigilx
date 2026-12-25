@@ -10,6 +10,7 @@ use crate::sessions::SessionRegistry;
 pub struct SshSessions {
     pub registry: Arc<SessionRegistry>,
     pub known_hosts_path: PathBuf,
+    pub audit: Arc<crate::audit::AuditLogger>,
 }
 
 impl SshSessions {

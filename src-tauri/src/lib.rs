@@ -1,3 +1,4 @@
+pub mod audit;
 pub mod commands;
 pub mod credentials;
 pub mod ipc;
@@ -38,9 +39,12 @@ pub fn run() {
             )?)));
             app.manage(AppState::new(DEFAULT_CAPACITY)?);
             app.manage(CredentialState::new(Arc::new(KeyringCredentialStore)));
+            let audit_path = app.path().app_local_data_dir()?.join("audit");
+            let audit = Arc::new(audit::AuditLogger::open(&audit_path.join("audit.jsonl"))?);
             app.manage(ssh_sessions::SshSessions {
                 registry: Arc::new(registry),
                 known_hosts_path,
+                audit,
             });
             Ok(())
         });
@@ -73,6 +77,7 @@ pub fn run() {
             commands::sftp::sftp_enqueue_upload,
             commands::sftp::sftp_cancel_transfer,
             commands::sftp::sftp_transfer_list,
+            commands::sftp::audit_export,
             commands::ssh_config::import_ssh_config,
             commands::credentials::credential_set,
             commands::credentials::credential_get,
