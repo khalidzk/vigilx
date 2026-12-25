@@ -28,7 +28,7 @@ PRD v0.4 确认 M0 只验证 Windows 桌面的 SSH 工作台基础路径，同�
 |---|---|
 | Electron | 否决：安装包与内存预算无法满足。 |
 | ssh2 / libssh2 | 备选：仅在 russh 兼容性不足时评估桌面端替换。 |
-| Monaco | 否决：体积过大；远程编辑用 CodeMirror 6 懒加载。 |
+| Monaco | 否决：体积过大；M0 曾计划远程编辑用 CodeMirror 6 懒加载，后续由 ADR-0006 改为系统编辑器。 |
 | 自研终端渲染 | 否决：M0 不重复造轮子；xterm.js 可满足插件与回退需求。 |
 | `vite-plugin-solid` 2.x + `solid-js/web` | 否决：属 Solid 1.x 生态；与 2.0 运行时不兼容（无 `solid-js/web` 导出、无 `solid-js/jsx-runtime`）。 |
 

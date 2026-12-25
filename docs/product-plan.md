@@ -1,7 +1,7 @@
-# VigilX · 产品规划（v0.4）
+# VigilX · 产品规划（v0.5）
 
-> 状态：v0.4 草案；本地 PRD `docs/prd/vigilx-prd.html` 为产品意图源
-> 日期：2026-12-22（v0.4）
+> 状态：v0.5 草案；本地 PRD `docs/prd/vigilx-prd.html` 为产品意图源
+> 日期：2026-12-25（v0.5）
 > 项目名：**VigilX**（中文：值守）· 仓库 / CLI：`vigilx` · 短命令：`vx` · Slogan：连上就看清，AI 替你值守
 > 参考：一款 Windows 运维工作台（下称"竞品 A"）的 UI/UX 与模块划分；同步采用用户自备 S3 兼容存储
 > 技术基线：已确认 Tauri v2 + SolidJS 2.x，目标 PC + 移动端、低内存、小安装包
@@ -124,7 +124,7 @@
 | 主机 | 分组 / 标签 / 搜索；密码、私钥、ssh-agent、keyboard-interactive；跳板链；SOCKS5 / HTTP 代理；导入 `~/.ssh/config` | 主流发行版连接成功率 ≥ 99%；known_hosts 变更告警 |
 | 终端 | xterm.js WebGL；多 tab + 嵌套分屏；同步输入 / 广播；屏内搜索；链接识别；主题与字体 | 单窗格空闲 CPU < 1%；按键回显 < 50ms |
 | 监控 | 零 Agent 采集：CPU / 内存 / 负载 / 磁盘 / 网络 / 进程 Top / 监听端口 / systemd 失败单元；1 秒刷新；本地保留 7 天 | 采集一次往返 ≤ 1 个 SSH exec；切后台自动降频 |
-| SFTP | 双栏拖拽、队列、断点续传、权限保留、远程编辑（CodeMirror 6） | 1GB 文件传输不占额外临时空间 |
+| SFTP | 双栏拖拽、队列、断点续传、权限保留、远程编辑（系统编辑器 + 冲突检测） | 1GB 文件传输不占额外临时空间 |
 | 片段 | 分类、标签、变量 `{{host}} {{port}}`、全文搜索、底部快捷条 | 双击 / 点 chip 即插入当前光标 |
 | 命令面板 | Ctrl+K：命令、主机、片段、主题、设置 | fuzzy 匹配；全部可键盘操作 |
 | AI 助手 | BYOK；读取主机事实 + 监控快照 + 当前屏幕；生成命令 → 审批 → 执行 → 回填；多机并行矩阵 | 见 5.4 |
@@ -295,7 +295,7 @@
 | SSH | russh + russh-sftp | 纯 Rust 异步，移动端同样可用 | ssh2 / libssh2（桌面备选） |
 | 终端 | xterm.js 6 + WebGL addon | 官方 stable；GPU 加速 | WebGL 不可用回退内建渲染 |
 | 图表 | uPlot | 约 45KB，够画 sparkline | 自绘 canvas |
-| 编辑器 | CodeMirror 6（懒加载） | 远程文件编辑 | Monaco（否决：体积） |
+| 编辑器 | 系统默认编辑器（M1 远程编辑） | 不引入前端编辑器依赖；复用用户熟悉的工具链 | CodeMirror 6 / Monaco（M1 不引入） |
 | 存储 | SQLite + FTS5 | 片段 / 审计 / 会话全文检索 | — |
 | 密钥 | keyring crate | Windows Credential Manager / macOS Keychain / iOS Keychain / Android Keystore | 主密码加密文件 |
 | RDP | 独立 adapter；协议库待 ADR | 保持 SSH 核心不耦合 RDP；文件复制需要协议契约与兜底 | FreeRDP / IronRDP / 平台宿主 |
