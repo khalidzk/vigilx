@@ -2,6 +2,7 @@
 // 生成 Tauri 更新器通道 JSON（daily.json / stable.json，ADR-0003 §2.5）。
 // 输入 manifest：[{ platform, file, signature }]；platform ∈ windows|darwin|linux-x86_64/aarch64。
 import { readFileSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
 const PLATFORM_PATTERN = /^(windows|darwin|linux)-(x86_64|aarch64)$/;
 
@@ -47,6 +48,6 @@ function main() {
   return 0;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   process.exit(main());
 }

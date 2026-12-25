@@ -2,6 +2,7 @@
 // 组装 Release Notes：亮点（可选）+ Install 区（按实际上传 asset）+ GitHub generate-notes 段（可选）。
 // 每 asset 的 sha256 由 GitHub 页面自动展示；完整校验以 SHA256SUMS.txt 为准。
 import { readFileSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
 const PLATFORM_LABELS = [
   { test: /x64-setup\.exe$/i, label: "Windows x64（安装器）" },
@@ -64,6 +65,6 @@ function main() {
   return 0;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   process.exit(main());
 }
