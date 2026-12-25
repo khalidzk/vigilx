@@ -1,11 +1,29 @@
 import { render } from "@solidjs/testing-library";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { flush } from "solid-js";
 import { createI18n, I18nProvider } from "../../lib/i18n";
-import { localReadDir, sftpHome, sftpOpen, sftpReadDir } from "../../lib/ipc/sftp";
+import {
+  localReadDir,
+  sftpEditOpen,
+  sftpEditSave,
+  sftpExists,
+  sftpEnqueueUpload,
+  sftpHome,
+  sftpOpen,
+  sftpReadDir,
+  sftpUploadDir,
+  type LocalEntry,
+} from "../../lib/ipc/sftp";
+import { onFileDrop } from "../../lib/ipc/drag";
+import { localPathIsDir } from "../../lib/ipc/local-files";
 import FilesPane from "./FilesPane";
 
 vi.mock("../../lib/ipc/sftp", () => ({
   localReadDir: vi.fn(),
+  sftpEditDiscard: vi.fn(),
+  sftpExists: vi.fn().mockResolvedValue(false),
+  sftpEditOpen: vi.fn(),
+  sftpEditSave: vi.fn(),
   sftpCancelTransfer: vi.fn(),
   sftpDownloadFile: vi.fn(),
   sftpEnqueueDownload: vi.fn(),
@@ -17,8 +35,17 @@ vi.mock("../../lib/ipc/sftp", () => ({
   sftpRemoveDir: vi.fn(),
   sftpRemoveFile: vi.fn(),
   sftpRename: vi.fn(),
+  sftpUploadDir: vi.fn(),
   sftpUploadFile: vi.fn(),
   onSftpTransfer: vi.fn().mockResolvedValue(() => undefined),
+}));
+
+vi.mock("../../lib/ipc/drag", () => ({
+  onFileDrop: vi.fn().mockResolvedValue(() => undefined),
+}));
+
+vi.mock("../../lib/ipc/local-files", () => ({
+  localPathIsDir: vi.fn().mockResolvedValue(false),
 }));
 
 function renderPane(sessionId?: string) {
@@ -36,6 +63,21 @@ describe("FilesPane", () => {
     vi.mocked(sftpHome).mockReset();
     vi.mocked(sftpReadDir).mockReset();
     vi.mocked(localReadDir).mockReset();
+    vi.mocked(sftpEditOpen).mockReset();
+    vi.mocked(sftpEditSave).mockReset();
+    vi.mocked(sftpExists).mockReset().mockResolvedValue(false);
+    vi.mocked(sftpUploadDir).mockReset();
+    vi.mocked(sftpEnqueueUpload).mockReset().mockResolvedValue({
+      id: 1,
+      kind: "upload",
+      remotePath: "",
+      localPath: "",
+      state: "queued",
+      bytesDone: 0,
+      totalBytes: null,
+      error: null,
+    });
+    vi.mocked(localPathIsDir).mockReset().mockResolvedValue(false);
   });
 
   it("shows the connect hint when no session exists", () => {
@@ -69,6 +111,102 @@ describe("FilesPane", () => {
     vi.mocked(sftpOpen).mockRejectedValue(new Error("boom"));
     const { getByText, unmount } = renderPane("s1");
     await vi.waitFor(() => expect(getByText("boom")).toBeTruthy());
+    unmount();
+  });
+
+  async function renderConnected(localEntries: LocalEntry[] = []) {
+    vi.mocked(sftpOpen).mockResolvedValue({ sftpId: 7 });
+    vi.mocked(sftpHome).mockResolvedValue("/home/vigilx");
+    vi.mocked(sftpReadDir).mockResolvedValue([
+      { name: "app.log", kind: "File", size: 12, modified_unix_secs: null },
+    ]);
+    vi.mocked(localReadDir).mockResolvedValue(localEntries);
+    const rendered = renderPane("s1");
+    await vi.waitFor(() => expect(rendered.getByText("app.log")).toBeTruthy());
+    return rendered;
+  }
+
+  it("opens a remote file for editing and uploads it back on save", async () => {
+    vi.mocked(sftpEditOpen).mockResolvedValue({
+      editId: 3,
+      localPath: "C:\\tmp\\app.log",
+      remotePath: "/home/vigilx/app.log",
+    });
+    vi.mocked(sftpEditSave).mockResolvedValue({ saved: true, conflict: false });
+    const { getByText, getByTestId, unmount } = await renderConnected();
+
+    getByText("app.log").click();
+    await vi.waitFor(() => expect(getByText("编辑").hasAttribute("disabled")).toBe(false));
+    getByText("编辑").click();
+    await vi.waitFor(() =>
+      expect(sftpEditOpen).toHaveBeenCalledWith(7, "/home/vigilx/app.log"),
+    );
+    await vi.waitFor(() => expect(getByTestId("files-editing")).toBeTruthy());
+
+    getByText("保存回传").click();
+    await vi.waitFor(() => expect(sftpEditSave).toHaveBeenCalledWith(3, false));
+    await vi.waitFor(() => expect(document.querySelector('[data-testid="files-editing"]')).toBeNull());
+    unmount();
+  });
+
+  it("does not overwrite a remotely changed file unless the user confirms", async () => {
+    vi.mocked(sftpEditOpen).mockResolvedValue({
+      editId: 4,
+      localPath: "C:\\tmp\\app.log",
+      remotePath: "/home/vigilx/app.log",
+    });
+    vi.mocked(sftpEditSave).mockResolvedValue({ saved: false, conflict: true });
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    const { getByText, getByTestId, unmount } = await renderConnected();
+
+    getByText("app.log").click();
+    await vi.waitFor(() => expect(getByText("编辑").hasAttribute("disabled")).toBe(false));
+    getByText("编辑").click();
+    await vi.waitFor(() => expect(getByTestId("files-editing")).toBeTruthy());
+    getByText("保存回传").click();
+    await vi.waitFor(() => expect(sftpEditSave).toHaveBeenCalledTimes(1));
+    expect(confirm).toHaveBeenCalled();
+    expect(getByTestId("files-editing")).toBeTruthy();
+    vi.unstubAllGlobals();
+    unmount();
+  });
+
+  it("uploads dropped directories recursively and files directly into the current remote directory", async () => {
+    vi.mocked(localPathIsDir).mockImplementation(async (path) => path === "/drop/dir");
+    vi.mocked(sftpUploadDir).mockResolvedValue(2);
+    const { unmount } = await renderConnected();
+    await vi.waitFor(() => expect(onFileDrop).toHaveBeenCalled());
+    const handlers = vi.mocked(onFileDrop).mock.calls.at(-1)![0];
+
+    handlers.onEnter();
+    await vi.waitFor(() => expect(document.querySelector('[data-testid="files-drop-overlay"]')).toBeTruthy());
+    handlers.onDrop(["/drop/dir", "/drop/file.txt"]);
+
+    await vi.waitFor(() => expect(sftpUploadDir).toHaveBeenCalledWith(7, "/drop/dir", "/home/vigilx"));
+    await vi.waitFor(() =>
+      expect(sftpEnqueueUpload).toHaveBeenCalledWith(7, "/drop/file.txt", "/home/vigilx/file.txt"),
+    );
+    await vi.waitFor(() => expect(document.querySelector('[data-testid="files-drop-overlay"]')).toBeNull());
+    unmount();
+  });
+
+  it("asks before overwriting an existing remote file and skips when declined", async () => {
+    vi.mocked(sftpExists).mockResolvedValue(true);
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    const { getByText, unmount } = await renderConnected([
+      { name: "notes.txt", kind: "File", size: 3 },
+    ]);
+
+    await vi.waitFor(() => expect(getByText("notes.txt")).toBeTruthy());
+    getByText("notes.txt").click();
+    await flush();
+    getByText("上传").click();
+    await vi.waitFor(() => expect(sftpExists).toHaveBeenCalledWith(7, "/home/vigilx/notes.txt"));
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalled());
+    expect(sftpEnqueueUpload).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
     unmount();
   });
 });

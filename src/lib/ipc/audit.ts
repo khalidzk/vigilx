@@ -10,3 +10,8 @@ export function auditExport(targetPath: string): Promise<number> {
 export function onAuditUnhealthy(handler: () => void): Promise<UnlistenFn> {
   return listen<boolean>("audit://unhealthy", () => handler());
 }
+
+/** 记录一条已确认的危险命令。 */
+export function auditRecordCommand(sessionId: string, command: string): Promise<void> {
+  return invokeCommand<void>("audit_record_command", { sessionId, command });
+ }

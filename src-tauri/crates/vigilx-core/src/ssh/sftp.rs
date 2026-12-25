@@ -127,6 +127,14 @@ impl SftpClient {
             .map_err(|error| map_client_error(error, "sftp metadata failed"))?;
         Ok(metadata.size)
     }
+
+    /// 路径是否存在（`NoSuchFile` 为 false，其他错误原样抛出）。
+    pub async fn try_exists(&self, path: &str) -> Result<bool, VigilxError> {
+        self.session
+            .try_exists(path)
+            .await
+            .map_err(|error| map_client_error(error, "sftp try_exists failed"))
+    }
     /// 分块下载到本地文件；每块后回调进度，`cancelled` 置位时中止并删除半成品。
     pub async fn download_to_file(
         &self,

@@ -29,6 +29,7 @@ function createBackend(): TestBackend {
     resizePty: vi.fn().mockResolvedValue(undefined),
     closePty: vi.fn().mockResolvedValue(undefined),
     closeSession: vi.fn().mockResolvedValue(true),
+    recordDangerousCommand: vi.fn().mockResolvedValue(undefined),
     onPtyOutput: vi.fn(async (handler: typeof outputHandler) => {
       outputHandler = handler;
       return () => undefined;
@@ -271,6 +272,48 @@ describe("TerminalPane", () => {
     await vi.waitFor(() =>
       expect(terminal.write).toHaveBeenCalledWith(new TextEncoder().encode(colored)),
     );
+  });
+
+  it("asks before running a dangerous command from the command bar and audits when confirmed", async () => {
+    let answer = false;
+    const confirm = vi.fn(() => answer);
+    vi.stubGlobal("confirm", confirm);
+    render(() => (
+      <I18nProvider i18n={i18n}>
+        <TerminalPane sessionId="s1" backend={backend} />
+      </I18nProvider>
+    ));
+    await vi.waitFor(() => expect(backend.openPty).toHaveBeenCalled());
+
+    window.dispatchEvent(new CustomEvent("vigilx:command", { detail: "rm -rf /var/log" }));
+    await flush();
+    expect(confirm).toHaveBeenCalled();
+    expect(terminal.input).not.toHaveBeenCalled();
+    expect(backend.recordDangerousCommand).not.toHaveBeenCalled();
+
+    answer = true;
+    window.dispatchEvent(new CustomEvent("vigilx:command", { detail: "rm -rf /var/log" }));
+    await flush();
+    expect(backend.recordDangerousCommand).toHaveBeenCalledWith("s1", "rm -rf /var/log");
+    expect(terminal.input).toHaveBeenCalledWith("rm -rf /var/log\r");
+    vi.unstubAllGlobals();
+  });
+
+  it("runs ordinary commands from the command bar without confirmation", async () => {
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirm);
+    render(() => (
+      <I18nProvider i18n={i18n}>
+        <TerminalPane sessionId="s1" backend={backend} />
+      </I18nProvider>
+    ));
+    await vi.waitFor(() => expect(backend.openPty).toHaveBeenCalled());
+
+    window.dispatchEvent(new CustomEvent("vigilx:command", { detail: "df -h" }));
+    await flush();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(terminal.input).toHaveBeenCalledWith("df -h\r");
+    vi.unstubAllGlobals();
   });
 
   it("copies selection and pastes clipboard through ctrl+shift+c/v", async () => {

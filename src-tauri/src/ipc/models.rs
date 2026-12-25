@@ -3,7 +3,6 @@ use ts_rs::TS;
 
 /// SFTP 目录条目类型（Dir / File / Symlink / Other）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/ipc/bindings/")]
 pub enum SftpEntryKind {
     Dir,
@@ -166,6 +165,26 @@ pub struct LocalEntry {
     pub kind: SftpEntryKind,
     #[ts(type = "number | null")]
     pub size: Option<u64>,
+}
+
+/// 远程编辑打开结果。
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub struct EditOpened {
+    #[ts(type = "number")]
+    pub edit_id: u64,
+    pub local_path: String,
+    pub remote_path: String,
+}
+
+/// 远程编辑回传结果：`conflict` = 远端已被改动且未强制覆盖（本地内容未回传）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub struct EditSaveResult {
+    pub saved: bool,
+    pub conflict: bool,
 }
 
 #[cfg(test)]

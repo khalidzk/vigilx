@@ -602,3 +602,75 @@ async fn pty_echo_round_trip_p95_stays_within_budget() {
     let _ = channel.close().await;
     session.disconnect().await;
 }
+
+/// 远程编辑全链路：拉取指纹 → 远端被他人改动 → 回传检测冲突 → 强制覆盖成功。
+#[tokio::test]
+async fn remote_edit_detects_conflict_then_overwrites_with_force() {
+    use vigilx_core::ssh::edit::{content_hash, remote_changed};
+    use vigilx_core::ssh::sftp::SftpClient;
+
+    let dir = tempfile::tempdir().expect("临时目录");
+    let fx = fixture(TestServerState {
+        user: TEST_USER.into(),
+        password: TEST_PASSWORD.into(),
+        allowed_public_keys: vec![],
+        sftp_root: Some(dir.path().to_path_buf()),
+        ..Default::default()
+    })
+    .await;
+    std::fs::write(dir.path().join("config.yml"), b"port: 22\n").expect("seed 远端文件");
+    let mut session = SshSession::connect(
+        options(fx.port, AuthMethod::Password(TEST_PASSWORD.to_string())),
+        fx.known_hosts.clone(),
+    )
+    .await
+    .expect("连接必须成功");
+    let channel = session
+        .open_session_channel()
+        .await
+        .expect("打开 sftp 通道");
+    let sftp = SftpClient::open(channel).await.expect("sftp 握手必须成功");
+
+    // 拉取 + 指纹
+    let pulled = sftp.read_file("/config.yml").await.expect("拉取");
+    let original = content_hash(&pulled);
+
+    // 本地编辑
+    let local_edit = dir.path().join("local-edit.yml");
+    std::fs::write(&local_edit, b"port: 2222\n").expect("本地编辑");
+
+    // 远端被别人改了
+    sftp.write_file("/config.yml", b"port: 2200\n")
+        .await
+        .expect("远端并发修改");
+    let current = sftp.read_file("/config.yml").await.expect("读远端");
+    assert!(remote_changed(&original, &current), "必须检测到冲突");
+
+    // 模拟 force=false：冲突则不回传
+    let edited = std::fs::read(&local_edit).expect("读本地编辑");
+    if remote_changed(&original, &current) {
+        // 不覆盖
+    } else {
+        sftp.write_file("/config.yml", &edited).await.expect("回传");
+    }
+    assert_eq!(
+        sftp.read_file("/config.yml").await.expect("远端未被覆盖"),
+        b"port: 2200\n"
+    );
+
+    // force=true：覆盖
+    sftp.write_file("/config.yml", &edited)
+        .await
+        .expect("强制回传");
+    assert_eq!(
+        sftp.read_file("/config.yml").await.expect("远端已覆盖"),
+        b"port: 2222\n"
+    );
+    assert!(!remote_changed(
+        &content_hash(&edited),
+        &sftp.read_file("/config.yml").await.expect("再次读取")
+    ));
+
+    sftp.close().await.expect("close");
+    session.disconnect().await;
+}

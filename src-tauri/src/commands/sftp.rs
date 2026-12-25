@@ -1,11 +1,10 @@
 //! SFTP 命令：打开 / 关闭会话与目录级浏览操作（传输队列在 S4 后续 PR）。
 use crate::ipc::models::SftpEntryKind;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use vigilx_core::error::{VigilxError, CODE_INTERNAL, CODE_IO};
 use vigilx_core::ssh::sftp::{SftpClient, SftpEntry};
 
-use crate::ipc::models::SftpOpened;
-use crate::ipc::models::TransferState;
+use crate::ipc::models::{EditOpened, EditSaveResult, SftpOpened, TransferState};
 use crate::sessions::{SessionRegistry, TransferRecord};
 use crate::ssh_sessions::SshSessions;
 use std::path::{Path, PathBuf};
@@ -349,6 +348,13 @@ pub async fn sftp_enqueue_download(
 ) -> Result<TransferState, VigilxError> {
     let handle = sessions.registry.sftp(sftp_id).await?;
     let total = handle.client.file_size(&remote_path).await?;
+    crate::audit::record(
+        &app,
+        &sessions.audit,
+        "file_download",
+        &handle.session_id,
+        serde_json::json!({ "remotePath": remote_path.as_str(), "localPath": local_path.as_str(), "bytes": total }),
+    );
     Ok(spawn_transfer(
         &app,
         &sessions.registry,
@@ -374,6 +380,13 @@ pub async fn sftp_enqueue_upload(
         .await
         .map_err(|error| VigilxError::coded(CODE_IO, format!("local metadata: {error}")))?
         .len();
+    crate::audit::record(
+        &app,
+        &sessions.audit,
+        "file_upload",
+        &handle.session_id,
+        serde_json::json!({ "remotePath": remote_path.as_str(), "localPath": local_path.as_str(), "bytes": total }),
+    );
     Ok(spawn_transfer(
         &app,
         &sessions.registry,
@@ -399,4 +412,222 @@ pub async fn sftp_transfer_list(
     sessions: State<'_, SshSessions>,
 ) -> Result<Vec<TransferState>, VigilxError> {
     Ok(sessions.registry.transfer_list().await)
+}
+
+/// 用系统默认编辑器打开本地文件（Windows: start；macOS: open；其他: xdg-open）。
+fn open_in_default_editor(path: &Path) -> Result<(), VigilxError> {
+    #[cfg(target_os = "windows")]
+    let spawned = std::process::Command::new("cmd")
+        .args(["/C", "start", "", &path.to_string_lossy()])
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let spawned = std::process::Command::new("open").arg(path).spawn();
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let spawned = std::process::Command::new("xdg-open").arg(path).spawn();
+    spawned
+        .map(|_| ())
+        .map_err(|error| VigilxError::coded(CODE_IO, format!("open editor: {error}")))
+}
+
+/// 远程编辑第一步：拉取到临时目录，记录指纹，交给系统编辑器。
+#[tauri::command]
+pub async fn sftp_edit_open(
+    app: AppHandle,
+    sessions: State<'_, SshSessions>,
+    sftp_id: u64,
+    remote_path: String,
+) -> Result<EditOpened, VigilxError> {
+    let handle = sessions.registry.sftp(sftp_id).await?;
+    let bytes = handle.client.read_file(&remote_path).await?;
+    let original_hash = vigilx_core::ssh::edit::content_hash(&bytes);
+    let edit_id = sessions.registry.next_edit_id();
+    let edit_dir = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|error| VigilxError::coded(CODE_IO, format!("data dir: {error}")))?
+        .join("edit")
+        .join(edit_id.to_string());
+    let file_name = Path::new(&remote_path)
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| "remote-file".to_string());
+    let local_path = edit_dir.join(&file_name);
+    tokio::fs::create_dir_all(&edit_dir)
+        .await
+        .map_err(|error| VigilxError::coded(CODE_IO, format!("edit dir: {error}")))?;
+    tokio::fs::write(&local_path, &bytes)
+        .await
+        .map_err(|error| VigilxError::coded(CODE_IO, format!("edit write: {error}")))?;
+    sessions
+        .registry
+        .insert_edit(
+            edit_id,
+            crate::sessions::EditSession {
+                sftp_id,
+                session_id: handle.session_id.clone(),
+                remote_path: remote_path.clone(),
+                local_path: local_path.clone(),
+                original_hash: Arc::new(StdMutex::new(original_hash)),
+            },
+        )
+        .await;
+    open_in_default_editor(&local_path)?;
+    crate::audit::record(
+        &app,
+        &sessions.audit,
+        "file_edit_open",
+        &handle.session_id,
+        serde_json::json!({ "remotePath": remote_path.as_str(), "localPath": local_path.to_string_lossy() }),
+    );
+    Ok(EditOpened {
+        edit_id,
+        local_path: local_path.to_string_lossy().to_string(),
+        remote_path,
+    })
+}
+
+/// 远程编辑回传：远端内容与拉取指纹不同且未 `force` 时返回冲突（不覆盖）。
+#[tauri::command]
+pub async fn sftp_edit_save(
+    app: AppHandle,
+    sessions: State<'_, SshSessions>,
+    edit_id: u64,
+    force: bool,
+) -> Result<EditSaveResult, VigilxError> {
+    let edit = sessions.registry.edit(edit_id).await?;
+    let handle = sessions.registry.sftp(edit.sftp_id).await?;
+    let current_remote = handle.client.read_file(&edit.remote_path).await?;
+    let original = edit.original_hash.lock().unwrap().clone();
+    let changed = vigilx_core::ssh::edit::remote_changed(&original, &current_remote);
+    if changed && !force {
+        crate::audit::record(
+            &app,
+            &sessions.audit,
+            "file_edit_conflict",
+            &edit.session_id,
+            serde_json::json!({ "remotePath": edit.remote_path.as_str() }),
+        );
+        return Ok(EditSaveResult {
+            saved: false,
+            conflict: true,
+        });
+    }
+    let local_bytes = tokio::fs::read(&edit.local_path)
+        .await
+        .map_err(|error| VigilxError::coded(CODE_IO, format!("edit read: {error}")))?;
+    handle
+        .client
+        .write_file(&edit.remote_path, &local_bytes)
+        .await?;
+    *edit.original_hash.lock().unwrap() = vigilx_core::ssh::edit::content_hash(&local_bytes);
+    crate::audit::record(
+        &app,
+        &sessions.audit,
+        "file_edit_save",
+        &edit.session_id,
+        serde_json::json!({ "remotePath": edit.remote_path.as_str(), "bytes": local_bytes.len(), "overwritten": changed }),
+    );
+    Ok(EditSaveResult {
+        saved: true,
+        conflict: false,
+    })
+}
+
+/// 放弃远程编辑：删除临时目录并移除会话。
+#[tauri::command]
+pub async fn sftp_edit_discard(
+    app: AppHandle,
+    sessions: State<'_, SshSessions>,
+    edit_id: u64,
+) -> Result<bool, VigilxError> {
+    let existing = sessions.registry.edit(edit_id).await.ok();
+    let removed = sessions.registry.remove_edit(edit_id).await;
+    if let Some(edit) = existing {
+        if let Some(dir) = edit.local_path.parent() {
+            tokio::fs::remove_dir_all(dir).await.ok();
+        }
+        crate::audit::record(
+            &app,
+            &sessions.audit,
+            "file_edit_discard",
+            &edit.session_id,
+            serde_json::json!({ "remotePath": edit.remote_path }),
+        );
+    }
+    Ok(removed)
+}
+
+/// 目录拖入上传：递归规划后创建远端目录并逐文件入队；返回入队文件数。
+#[tauri::command]
+pub async fn sftp_upload_dir(
+    app: AppHandle,
+    sessions: State<'_, SshSessions>,
+    sftp_id: u64,
+    local_path: String,
+    remote_path: String,
+) -> Result<usize, VigilxError> {
+    let handle = sessions.registry.sftp(sftp_id).await?;
+    let plan_local = local_path.clone();
+    let plan_remote = remote_path.clone();
+    let plan = tokio::task::spawn_blocking(move || {
+        vigilx_core::ssh::upload_plan::plan_dir_upload(Path::new(&plan_local), &plan_remote)
+    })
+    .await
+    .map_err(|error| VigilxError::coded(CODE_INTERNAL, format!("plan join: {error}")))??;
+    for dir in &plan.remote_dirs {
+        if let Err(error) = handle.client.mkdir(dir).await {
+            let exists = handle.client.try_exists(dir).await.unwrap_or(false);
+            if !exists {
+                return Err(error);
+            }
+        }
+    }
+    let queued = plan.files.len();
+    for (local, remote) in plan.files {
+        let total = tokio::fs::metadata(&local)
+            .await
+            .map_err(|error| VigilxError::coded(CODE_IO, format!("local metadata: {error}")))?
+            .len();
+        spawn_transfer(
+            &app,
+            &sessions.registry,
+            handle.clone(),
+            "upload",
+            remote.clone(),
+            local.to_string_lossy().to_string(),
+            Some(total),
+        )
+        .await;
+    }
+    crate::audit::record(
+        &app,
+        &sessions.audit,
+        "file_upload_dir",
+        &handle.session_id,
+        serde_json::json!({ "localPath": local_path.as_str(), "remotePath": remote_path.as_str(), "files": queued }),
+    );
+    Ok(queued)
+}
+
+/// 本地路径是否为目录（拖入上传分流用）。
+#[tauri::command]
+pub async fn local_path_is_dir(path: String) -> Result<bool, VigilxError> {
+    let probe = path.clone();
+    tokio::task::spawn_blocking(move || std::fs::metadata(&probe).map(|meta| meta.is_dir()))
+        .await
+        .map_err(|error| VigilxError::coded(CODE_INTERNAL, format!("stat join: {error}")))?
+        .map_err(|error| VigilxError::coded(CODE_IO, format!("stat {path}: {error}")))
+}
+
+/// 远程路径是否存在（上传前覆盖确认用）。
+#[tauri::command]
+pub async fn sftp_exists(
+    sessions: State<'_, SshSessions>,
+    sftp_id: u64,
+    path: String,
+) -> Result<bool, VigilxError> {
+    sftp_client(&sessions, sftp_id)
+        .await?
+        .try_exists(&path)
+        .await
 }

@@ -4,6 +4,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { createRenderEffect, createSignal, onCleanup } from "solid-js";
 import type { Component } from "solid-js";
 import { useI18n } from "../../lib/i18n";
+import { isDangerousCommand } from "../../lib/terminal/dangerous";
 import {
   createSshTerminalBackend,
   type SshClosedEvent,
@@ -27,6 +28,8 @@ interface TerminalSessionOptions {
   onRendererChange: (renderer: RendererKind) => void;
   onStatusChange: (status: ConnectionStatus) => void;
   closedText: string;
+  /** 命令条注入危险命令前的确认（返回 false = 不执行）。 */
+  confirmDangerous: (command: string) => boolean;
 }
 
 interface TerminalSession {
@@ -212,6 +215,10 @@ function startTerminalSession(options: TerminalSessionOptions): TerminalSession 
   const handleWorkbenchCommand = (event: Event) => {
     const command = (event as CustomEvent<string>).detail;
     if (channelId === null || disposed || typeof command !== "string") return;
+    if (isDangerousCommand(command)) {
+      if (!options.confirmDangerous(command)) return;
+      void backend.recordDangerousCommand(sessionId, command).catch(() => undefined);
+    }
     terminal.input(`${command}\r`);
   };
   window.addEventListener("vigilx:command", handleWorkbenchCommand);
@@ -291,6 +298,8 @@ const TerminalPane: Component<TerminalPaneProps> = (props) => {
         container: value.container,
         backend: value.backend ?? createSshTerminalBackend(),
         closedText: value.closedText,
+        confirmDangerous: (command) =>
+          window.confirm(t("terminal.dangerousConfirm", { command })),
         onRendererChange: changeRenderer,
         onStatusChange: changeStatus,
       });
