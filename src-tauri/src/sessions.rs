@@ -30,6 +30,16 @@ pub struct TransferRecord {
     pub cancel: Arc<AtomicBool>,
     pub state: Arc<StdMutex<TransferState>>,
 }
+
+/// 一次远程编辑会话：拉取时的指纹用于回传前冲突检测。
+#[derive(Clone)]
+pub struct EditSession {
+    pub sftp_id: u64,
+    pub session_id: String,
+    pub remote_path: String,
+    pub local_path: std::path::PathBuf,
+    pub original_hash: std::sync::Arc<StdMutex<String>>,
+}
 /// 一个已打开的 SFTP 会话（一个 SSH 会话可有多个）。
 pub struct SftpHandle {
     pub client: Arc<SftpClient>,
@@ -40,6 +50,7 @@ pub struct SessionRegistry {
     sessions: Mutex<HashMap<String, Arc<Mutex<SshSession>>>>,
     ptys: Mutex<HashMap<u64, Arc<PtyHandle>>>,
     transfers: Mutex<HashMap<u64, Arc<TransferRecord>>>,
+    edits: Mutex<HashMap<u64, Arc<EditSession>>>,
     sftps: Mutex<HashMap<u64, Arc<SftpHandle>>>,
     pub known_hosts: Arc<Mutex<KnownHosts>>,
     session_counter: AtomicU64,
@@ -47,6 +58,7 @@ pub struct SessionRegistry {
     transfer_counter: AtomicU64,
     transfer_gate: Arc<Semaphore>,
     sftp_counter: AtomicU64,
+    edit_counter: AtomicU64,
 }
 
 impl SessionRegistry {
@@ -55,6 +67,7 @@ impl SessionRegistry {
             sessions: Mutex::new(HashMap::new()),
             ptys: Mutex::new(HashMap::new()),
             transfers: Mutex::new(HashMap::new()),
+            edits: Mutex::new(HashMap::new()),
             sftps: Mutex::new(HashMap::new()),
             known_hosts,
             session_counter: AtomicU64::new(1),
@@ -62,6 +75,7 @@ impl SessionRegistry {
             transfer_counter: AtomicU64::new(1),
             transfer_gate: Arc::new(Semaphore::new(3)),
             sftp_counter: AtomicU64::new(1),
+            edit_counter: AtomicU64::new(1),
         }
     }
 
@@ -212,6 +226,28 @@ impl SessionRegistry {
             }
             None => false,
         }
+    }
+
+    pub fn next_edit_id(&self) -> u64 {
+        self.edit_counter.fetch_add(1, Ordering::Relaxed)
+    }
+
+    pub async fn insert_edit(&self, id: u64, session: EditSession) {
+        self.edits.lock().await.insert(id, Arc::new(session));
+    }
+
+    pub async fn edit(&self, id: u64) -> Result<Arc<EditSession>, VigilxError> {
+        self.edits
+            .lock()
+            .await
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| VigilxError::coded(CODE_SFTP_NOT_CONNECTED, format!("edit-{id}")))
+    }
+
+    /// 丢弃编辑会话（临时文件由调用方删除）；返回是否存在。
+    pub async fn remove_edit(&self, id: u64) -> bool {
+        self.edits.lock().await.remove(&id).is_some()
     }
 
     pub fn next_pty_id(&self) -> u64 {

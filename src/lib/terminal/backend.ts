@@ -10,6 +10,7 @@ import {
   type SshClosedEvent,
   type SshOutputEvent,
 } from "../ipc/ssh";
+import { auditRecordCommand } from "../ipc/audit";
 
 export type { SshClosedEvent, SshOutputEvent };
 
@@ -25,6 +26,8 @@ export interface TerminalBackend {
   closeSession(sessionId: string): Promise<boolean>;
   onPtyOutput(handler: (event: SshOutputEvent) => void): Promise<UnlistenFn>;
   onPtyClosed(handler: (event: SshClosedEvent) => void): Promise<UnlistenFn>;
+  /** 用户确认执行危险命令后写入审计（失败不影响执行）。 */
+  recordDangerousCommand(sessionId: string, command: string): Promise<void>;
 }
 
 export function createSshTerminalBackend(): TerminalBackend {
@@ -36,5 +39,6 @@ export function createSshTerminalBackend(): TerminalBackend {
     closeSession,
     onPtyOutput: onAnyPtyOutput,
     onPtyClosed: onAnyPtyClosed,
+    recordDangerousCommand: auditRecordCommand,
   };
 }

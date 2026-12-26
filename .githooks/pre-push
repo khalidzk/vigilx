@@ -2,6 +2,10 @@
 # VigilX 合并红线前置：push 前重跑全量门禁（含覆盖率与 Rust），防止绕过钩子的提交出库。
 set -eu
 
+# Git 会把 ref 更新写入 stdin；WDIO 在 PTY 环境下可能把这份输入解析成 spec 过滤。
+# 钩子只需要执行固定命令，子进程一律看到 EOF。
+exec </dev/null
+
 step() {
   printf '\n==> %s\n' "$1"
 }

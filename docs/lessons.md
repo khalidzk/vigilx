@@ -129,3 +129,8 @@ Edge 发版 Linux AppImage 曾因 Tauri 下载 `AppRun-x86_64` HTTP 500 失败�
 Edge/Stable 发布完成后，必须验证 `daily.json` / `stable.json` 的下载 URL 返回 200、`SHA256SUMS.txt` 与 release 资产名一一对账（抽一个资产下载算哈希）；生成器"自认为对"不算数。为什么：`release-artifacts.mjs` 递归扫描时 `file` 保留子目录前缀，而 GitHub 上传后资产名是扁平的——`daily.json` URL 404、SHA256SUMS 对不上，Windows 自动更新自首个 Edge 起失效，直到 v0.1.24 才在端到端验证中发现（生成脚本的单元测试全绿也没有拦住它）。
 证据：v0.1.23 `daily.json` URL 带 `nsis/` 前缀 HEAD 404 / 无前缀 200（2026-12-25 复核）；修复 = `release-artifacts.mjs` 扁平化 + 新增 `release-checksums.mjs`（PR #32）；v0.1.24 端到端对账通过（URL 200 + 抽样哈希一致）。
 执行点：每次发版后跑「daily.json URL HEAD 200 + 抽样资产下载算 SHA256 与 SUMS 对账」（当前为手动 runbook）；同类再犯 → 固化成 `scripts/ci/verify-release.mjs` 挂进 release workflow 尾部。Seen 1× (2026-12-25)。
+
+## 21. Git 钩子的 stdin 不属于业务工具
+
+pre-push 的 stdin 是 ref 更新记录，不是传给测试工具的输入；业务子进程必须看到 EOF。不要假设“钩子没用 `$@`”就一定安全，stdin 继承同样会污染 CLI 解析。
+证据：首次推送新分支时 pre-push 前面全部绿，WDIO 却报 `spec file(s) ... refs/heads/codex/m1-s4-prc ... not found`；pre-commit 无这份 stdin 所以复现不了。执行点：`.githooks/pre-push` 开头 `exec </dev/null`。Seen 1× (2026-12-25)。

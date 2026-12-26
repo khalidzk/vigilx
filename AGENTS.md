@@ -11,7 +11,7 @@ VigilX（值守）是跨端的 AI 运维工作台：SSH 终端 + 零 Agent 监�
 - 前端：SolidJS 2.x + TypeScript + Vite 8，代码在 `src/`。工具链固定：`@solidjs/web`（DOM/JSX）、`@solidjs/vite-plugin` 3.x、`@solidjs/testing-library` 1.x；`solid-js` 与 `@solidjs/web` 版本必须对齐。
 - 终端：xterm.js 6 + WebGL addon；WebGL 不可用回退内建渲染；SSH / SFTP：`russh` + `russh-sftp`
 - 监控：SSH 定时 exec 一段 `/proc` 采集脚本，Rust 侧解析，环形缓冲
-- 图表：uPlot；编辑器：CodeMirror 6（懒加载）；存储：SQLite（`tauri-plugin-sql`）+ `keyring`
+- 图表：uPlot；M1 远程编辑：系统默认编辑器 + 冲突检测（ADR-0006）；存储：SQLite（`tauri-plugin-sql`）+ `keyring`
 - 样式：CSS 变量 token（见 product-plan §6.4），不写死颜色
 - 包管理：pnpm；Rust stable
 

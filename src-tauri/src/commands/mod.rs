@@ -1,3 +1,4 @@
+pub mod audit;
 pub mod collect;
 pub mod credentials;
 pub mod monitor;

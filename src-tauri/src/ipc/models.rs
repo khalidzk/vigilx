@@ -3,7 +3,6 @@ use ts_rs::TS;
 
 /// SFTP 目录条目类型（Dir / File / Symlink / Other）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/ipc/bindings/")]
 pub enum SftpEntryKind {
     Dir,
@@ -168,9 +167,29 @@ pub struct LocalEntry {
     pub size: Option<u64>,
 }
 
+/// 远程编辑打开结果。
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub struct EditOpened {
+    #[ts(type = "number")]
+    pub edit_id: u64,
+    pub local_path: String,
+    pub remote_path: String,
+}
+
+/// 远程编辑回传结果：`conflict` = 远端已被改动且未强制覆盖（本地内容未回传）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/ipc/bindings/")]
+pub struct EditSaveResult {
+    pub saved: bool,
+    pub conflict: bool,
+}
+
 #[cfg(test)]
 mod tests {
-    use super::AppInfo;
+    use super::{AppInfo, SftpEntryKind};
 
     #[test]
     fn app_info_matches_crate_metadata() {
@@ -178,5 +197,25 @@ mod tests {
         assert_eq!(info.name, "vigilx");
         assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
         assert!(!info.platform.is_empty());
+    }
+
+    #[test]
+    fn sftp_entry_kind_uses_pascal_case_wire_contract() {
+        assert_eq!(
+            serde_json::to_string(&SftpEntryKind::Dir).unwrap(),
+            r#""Dir""#
+        );
+        assert_eq!(
+            serde_json::to_string(&SftpEntryKind::File).unwrap(),
+            r#""File""#
+        );
+        assert_eq!(
+            serde_json::to_string(&SftpEntryKind::Symlink).unwrap(),
+            r#""Symlink""#
+        );
+        assert_eq!(
+            serde_json::to_string(&SftpEntryKind::Other).unwrap(),
+            r#""Other""#
+        );
     }
 }

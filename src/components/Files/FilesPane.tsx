@@ -2,7 +2,13 @@ import { createEffect, createSignal, For, Show } from "solid-js";
 import type { Component } from "solid-js";
 import { useI18n } from "../../lib/i18n";
 import { describeError } from "../../lib/ipc/errors";
+import { onFileDrop } from "../../lib/ipc/drag";
+import { localPathIsDir } from "../../lib/ipc/local-files";
 import {
+  sftpEditDiscard,
+  sftpExists,
+  sftpEditOpen,
+  sftpEditSave,
   localReadDir,
   sftpEnqueueDownload,
   sftpHome,
@@ -12,12 +18,14 @@ import {
   sftpRemoveDir,
   sftpRemoveFile,
   sftpRename,
+  sftpUploadDir,
   sftpEnqueueUpload,
   sftpCancelTransfer,
   onSftpTransfer,
   type LocalEntry,
   type SftpEntry,
   type TransferState,
+  type EditOpened,
 } from "../../lib/ipc/sftp";
 
 interface FilesPaneProps {
@@ -41,6 +49,8 @@ const FilesPane: Component<FilesPaneProps> = (props) => {
   const [localError, setLocalError] = createSignal<PanelError>(null);
   const [busy, setBusy] = createSignal(false);
   const [transfers, setTransfers] = createSignal<TransferState[]>([]);
+  const [editing, setEditing] = createSignal<EditOpened | null>(null);
+  const [dragging, setDragging] = createSignal(false);
 
   const loadLocal = async (path: string) => {
     try {
@@ -146,9 +156,16 @@ const FilesPane: Component<FilesPaneProps> = (props) => {
       const entry = selectedLocalEntry();
       const id = sftpId();
       if (!entry || entry.kind === "Dir" || id === undefined) return;
-      await sftpEnqueueUpload(id, localJoin(localPath(), entry.name), remoteJoin(entry.name));
+      const target = remoteJoin(entry.name);
+      if (await remoteExistsWithConfirm(id, target, entry.name)) return;
+      await sftpEnqueueUpload(id, localJoin(localPath(), entry.name), target);
       await loadRemote(remotePath());
     });
+
+  /** 远端已有同名文件时询问是否覆盖；返回 true = 用户取消。 */
+  const remoteExistsWithConfirm = async (id: number, target: string, name: string) =>
+    (await sftpExists(id, target).catch(() => false)) &&
+    !window.confirm(t("files.overwriteConfirm", { name }));
 
   const newFolder = () =>
     run(async () => {
@@ -181,6 +198,76 @@ const FilesPane: Component<FilesPaneProps> = (props) => {
       await (entry.kind === "Dir" ? sftpRemoveDir(id, target) : sftpRemoveFile(id, target));
       await loadRemote(remotePath());
     });
+
+  const editSelected = () =>
+    run(async () => {
+      const entry = selectedRemoteEntry();
+      const id = sftpId();
+      if (!entry || entry.kind === "Dir" || id === undefined) return;
+      setEditing(await sftpEditOpen(id, remoteJoin(entry.name)));
+    });
+
+  const saveEditing = (force: boolean) =>
+    run(async () => {
+      const current = editing();
+      if (!current) return;
+      const result = await sftpEditSave(current.editId, force);
+      if (result.conflict) {
+        if (!window.confirm(t("files.editConflictConfirm", { name: current.remotePath }))) return;
+        await sftpEditSave(current.editId, true);
+      }
+      setEditing(null);
+      await loadRemote(remotePath());
+    });
+
+  const discardEditing = () =>
+    run(async () => {
+      const current = editing();
+      if (!current) return;
+      await sftpEditDiscard(current.editId);
+      setEditing(null);
+    });
+
+  const uploadDroppedPaths = (paths: string[]) =>
+    run(async () => {
+      const id = sftpId();
+      if (id === undefined || paths.length === 0) return;
+      for (const dropped of paths) {
+        const isDirectory = await localPathIsDir(dropped);
+        if (isDirectory) {
+          const dirName = dropped.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "upload";
+          if (await remoteExistsWithConfirm(id, remoteJoin(dirName), dirName)) continue;
+          await sftpUploadDir(id, dropped, remotePath());
+        } else {
+          const fileName = dropped.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "upload.bin";
+          const target = remoteJoin(fileName);
+          if (await remoteExistsWithConfirm(id, target, fileName)) continue;
+          await sftpEnqueueUpload(id, dropped, target);
+        }
+      }
+      await loadRemote(remotePath());
+    });
+
+  // Tauri 拖放（OS 文件 / 目录）：进入面板显示遮罩，放下即上传到当前远端目录。
+  createEffect(
+    () => 1,
+    () => {
+      let unlisten: (() => void) | undefined;
+      void onFileDrop({
+        onEnter: () => setDragging(true),
+        onLeave: () => setDragging(false),
+        onDrop: (paths) => {
+          setDragging(false);
+          void uploadDroppedPaths(paths);
+        },
+      })
+        .then((fn) => {
+          unlisten = fn;
+        })
+        .catch(() => undefined);
+      return () => unlisten?.();
+    },
+  );
 
   return (
     <section class="files-pane" data-ui="files-pane">
@@ -300,9 +387,32 @@ const FilesPane: Component<FilesPaneProps> = (props) => {
                 >
                   {t("files.download")}
                 </button>
+                <button
+                  type="button"
+                  disabled={busy() || !selectedRemoteEntry() || selectedRemoteEntry()?.kind === "Dir" || editing() !== null}
+                  onClick={() => void editSelected()}
+                >
+                  {t("files.edit")}
+                </button>
               </div>
             </div>
           </div>
+          <Show when={editing()}>
+            <div class="files-editing" data-testid="files-editing">
+              <span class="files-name">{t("files.editingHint", { name: editing()!.remotePath })}</span>
+              <button type="button" disabled={busy()} onClick={() => void saveEditing(false)}>
+                {t("files.saveEdit")}
+              </button>
+              <button type="button" disabled={busy()} onClick={() => void discardEditing()}>
+                {t("files.discardEdit")}
+              </button>
+            </div>
+          </Show>
+          <Show when={dragging()}>
+            <div class="files-drop-overlay" data-testid="files-drop-overlay">
+              {t("files.dropHint")}
+            </div>
+          </Show>
           <div class="files-transfers">
             <span class="files-label">{t("transfers.title")}</span>
             <ul class="files-list">
