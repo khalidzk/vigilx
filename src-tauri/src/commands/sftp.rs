@@ -414,19 +414,116 @@ pub async fn sftp_transfer_list(
     Ok(sessions.registry.transfer_list().await)
 }
 
-/// 用系统默认编辑器打开本地文件（Windows: start；macOS: open；其他: xdg-open）。
+/// 远程编辑本地落盘文件名：仅允许安全文本类型，并拒绝路径穿越、控制字符和保留名。
+fn local_edit_file_name(remote_path: &str) -> Result<String, VigilxError> {
+    const EDITABLE_EXTENSIONS: [&str; 15] = [
+        "txt",
+        "md",
+        "markdown",
+        "log",
+        "json",
+        "jsonc",
+        "yaml",
+        "yml",
+        "toml",
+        "ini",
+        "cfg",
+        "conf",
+        "properties",
+        "csv",
+        "tsv",
+    ];
+    const EDITABLE_FILE_NAMES: [&str; 8] = [
+        "dockerfile",
+        "makefile",
+        "procfile",
+        ".gitignore",
+        ".gitattributes",
+        ".editorconfig",
+        ".npmrc",
+        ".env",
+    ];
+    const RESERVED_WINDOWS_NAMES: [&str; 22] = [
+        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+        "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    ];
+    let raw = Path::new(remote_path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| VigilxError::coded(CODE_IO, "remote file name is invalid"))?;
+    if raw.is_empty()
+        || raw.len() > 255
+        || raw != raw.trim()
+        || raw.ends_with('.')
+        || raw.chars().any(|character| {
+            character.is_control()
+                || matches!(
+                    character,
+                    '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*'
+                )
+        })
+    {
+        return Err(VigilxError::coded(CODE_IO, "remote file name is unsafe"));
+    }
+
+    let path = Path::new(raw);
+    if !matches!(
+        path.components().next(),
+        Some(std::path::Component::Normal(_))
+    ) {
+        return Err(VigilxError::coded(CODE_IO, "remote file name is unsafe"));
+    }
+    let stem = path
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| VigilxError::coded(CODE_IO, "remote file name is unsafe"))?;
+    if RESERVED_WINDOWS_NAMES.contains(&stem.to_ascii_lowercase().as_str()) {
+        return Err(VigilxError::coded(CODE_IO, "remote file name is reserved"));
+    }
+    let extension = path
+        .extension()
+        .and_then(|name| name.to_str())
+        .map(|name| name.to_ascii_lowercase())
+        .unwrap_or_default();
+    let lowercase_name = raw.to_ascii_lowercase();
+    if !EDITABLE_EXTENSIONS.contains(&extension.as_str())
+        && !EDITABLE_FILE_NAMES.contains(&lowercase_name.as_str())
+    {
+        return Err(VigilxError::coded(
+            CODE_IO,
+            "remote file type is not supported for editing",
+        ));
+    }
+    Ok(raw.to_string())
+}
+
+/// 用系统文本编辑器打开本地文件；Windows 固定 Notepad 兜底，避免文件关联执行任意处理器。
 fn open_in_default_editor(path: &Path) -> Result<(), VigilxError> {
     #[cfg(target_os = "windows")]
-    let spawned = std::process::Command::new("cmd")
-        .args(["/C", "start", "", &path.to_string_lossy()])
-        .spawn();
+    {
+        std::process::Command::new("notepad.exe")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| VigilxError::coded(CODE_IO, format!("open editor: {error}")))
+    }
     #[cfg(target_os = "macos")]
-    let spawned = std::process::Command::new("open").arg(path).spawn();
+    {
+        return std::process::Command::new("open")
+            .arg("-e")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| VigilxError::coded(CODE_IO, format!("open editor: {error}")));
+    }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let spawned = std::process::Command::new("xdg-open").arg(path).spawn();
-    spawned
-        .map(|_| ())
-        .map_err(|error| VigilxError::coded(CODE_IO, format!("open editor: {error}")))
+    {
+        std::process::Command::new("xdg-open")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| VigilxError::coded(CODE_IO, format!("open editor: {error}")))
+    }
 }
 
 /// 远程编辑第一步：拉取到临时目录，记录指纹，交给系统编辑器。
@@ -447,10 +544,7 @@ pub async fn sftp_edit_open(
         .map_err(|error| VigilxError::coded(CODE_IO, format!("data dir: {error}")))?
         .join("edit")
         .join(edit_id.to_string());
-    let file_name = Path::new(&remote_path)
-        .file_name()
-        .map(|name| name.to_string_lossy().to_string())
-        .unwrap_or_else(|| "remote-file".to_string());
+    let file_name = local_edit_file_name(&remote_path)?;
     let local_path = edit_dir.join(&file_name);
     tokio::fs::create_dir_all(&edit_dir)
         .await
@@ -471,7 +565,11 @@ pub async fn sftp_edit_open(
             },
         )
         .await;
-    open_in_default_editor(&local_path)?;
+    if let Err(error) = open_in_default_editor(&local_path) {
+        sessions.registry.remove_edit(edit_id).await;
+        tokio::fs::remove_dir_all(&edit_dir).await.ok();
+        return Err(error);
+    }
     crate::audit::record(
         &app,
         &sessions.audit,
@@ -630,4 +728,49 @@ pub async fn sftp_exists(
         .await?
         .try_exists(&path)
         .await
+}
+
+#[cfg(test)]
+mod local_edit_file_name_tests {
+    use super::local_edit_file_name;
+
+    #[test]
+    fn keeps_a_safe_remote_file_name_and_extension() {
+        assert_eq!(local_edit_file_name("/var/log/app.log").unwrap(), "app.log");
+        assert_eq!(
+            local_edit_file_name("/site/config notes&more.md").unwrap(),
+            "config notes&more.md"
+        );
+        assert_eq!(
+            local_edit_file_name("/app/Dockerfile").unwrap(),
+            "Dockerfile"
+        );
+        assert_eq!(
+            local_edit_file_name("/app/.gitignore").unwrap(),
+            ".gitignore"
+        );
+    }
+
+    #[test]
+    fn rejects_path_traversal_and_unsafe_names() {
+        for remote_path in ["/data/..", "/data/../.."] {
+            assert!(local_edit_file_name(remote_path).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_windows_executable_names() {
+        for remote_path in [
+            "/tmp/evil.exe",
+            "/tmp/evil.bat",
+            "/tmp/evil.lnk",
+            "/tmp/evil.py",
+            "/tmp/evil.jse",
+            "/tmp/evil.url",
+            "/tmp/unknown.foo",
+            "/tmp/NUL.txt",
+        ] {
+            assert!(local_edit_file_name(remote_path).is_err());
+        }
+    }
 }

@@ -189,7 +189,7 @@ pub struct EditSaveResult {
 
 #[cfg(test)]
 mod tests {
-    use super::AppInfo;
+    use super::{AppInfo, SftpEntryKind};
 
     #[test]
     fn app_info_matches_crate_metadata() {
@@ -197,5 +197,25 @@ mod tests {
         assert_eq!(info.name, "vigilx");
         assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
         assert!(!info.platform.is_empty());
+    }
+
+    #[test]
+    fn sftp_entry_kind_uses_pascal_case_wire_contract() {
+        assert_eq!(
+            serde_json::to_string(&SftpEntryKind::Dir).unwrap(),
+            r#""Dir""#
+        );
+        assert_eq!(
+            serde_json::to_string(&SftpEntryKind::File).unwrap(),
+            r#""File""#
+        );
+        assert_eq!(
+            serde_json::to_string(&SftpEntryKind::Symlink).unwrap(),
+            r#""Symlink""#
+        );
+        assert_eq!(
+            serde_json::to_string(&SftpEntryKind::Other).unwrap(),
+            r#""Other""#
+        );
     }
 }

@@ -129,7 +129,7 @@
   "transfers.state.failed": "失败",
   "transfers.state.cancelled": "已取消",
   "files.edit": "编辑",
-  "files.editingHint": "正在编辑 {name}：用系统编辑器修改后点「保存回传」",
+  "files.editingHint": "正在编辑 {name}：用编辑器修改后点「保存回传」",
   "files.saveEdit": "保存回传",
   "files.discardEdit": "放弃",
   "files.editConflictConfirm": "远端 {name} 在拉取后被改动，仍用本地内容覆盖？",
