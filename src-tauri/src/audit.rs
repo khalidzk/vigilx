@@ -1,4 +1,4 @@
-﻿//! Append-only 审计日志（JSONL）：写入失败不阻断主流程，但必须可见（§3.5）。
+//! Append-only 审计日志（JSONL）：写入失败不阻断主流程，但必须可见（§3.5）。
 use std::{
     fs::OpenOptions,
     io::Write,
@@ -92,6 +92,70 @@ pub fn record(
     }
 }
 
+/// 生成 `command_exec` 审计详情；命令经脱敏（凭据模式掩码 + 长度截断）。
+pub fn exec_audit_detail(
+    command: &str,
+    exit_code: Option<u32>,
+    duration_ms: u64,
+    error_code: Option<&str>,
+) -> serde_json::Value {
+    let mut detail = serde_json::json!({
+        "command": redact_command_for_audit(command),
+        "exitCode": exit_code,
+        "durationMs": duration_ms,
+        "status": if error_code.is_some() { "error" } else { "ok" },
+    });
+    if let Some(code) = error_code {
+        detail["error"] = serde_json::Value::String(code.to_string());
+    }
+    detail
+}
+
+/// 审计命令脱敏：掩码常见凭据模式并截断过长命令，避免明文凭据落入审计。
+fn redact_command_for_audit(command: &str) -> String {
+    const MAX_LEN: usize = 512;
+    let truncated = if command.len() > MAX_LEN {
+        let mut end = MAX_LEN;
+        while end > 0 && !command.is_char_boundary(end) {
+            end -= 1;
+        }
+        format!("{}…[truncated]", &command[..end])
+    } else {
+        command.to_string()
+    };
+    let mut result = truncated;
+    for prefix in [
+        "--password=",
+        "--passphrase=",
+        "--secret=",
+        "--token=",
+        "--api-key=",
+        "--apikey=",
+        "PASSWORD=",
+        "SECRET=",
+        "TOKEN=",
+        "API_KEY=",
+        "AUTH=",
+    ] {
+        let mut search_from = 0;
+        while let Some(relative) = result[search_from..].find(prefix) {
+            let pos = search_from + relative;
+            let value_start = pos + prefix.len();
+            let value_end = result[value_start..]
+                .find(|c: char| c.is_whitespace())
+                .map(|offset| value_start + offset)
+                .unwrap_or(result.len());
+            result = format!(
+                "{}<redacted>{}",
+                &result[..value_start],
+                &result[value_end..]
+            );
+            search_from = value_start + "<redacted>".len();
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,5 +191,74 @@ mod tests {
         assert_eq!(lines[0]["sessionId"], "s-1");
         assert_eq!(bytes as usize, text.len());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn command_exec_entry_carries_exit_code_and_duration() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("vigilx-audit-exec-test-{unique}"));
+        std::fs::create_dir_all(&dir).expect("建临时目录");
+        let path = dir.join("audit.jsonl");
+        let logger = AuditLogger::open(&path).expect("打开审计文件");
+        logger
+            .append(
+                "command_exec",
+                "s-1",
+                &json!({ "command": "true", "exitCode": 0, "durationMs": 42 }),
+            )
+            .expect("追加必须成功");
+
+        let text = std::fs::read_to_string(&path).expect("读审计文件");
+        let line: serde_json::Value = serde_json::from_str(text.trim()).expect("可解析 JSON");
+        assert_eq!(line["action"], "command_exec");
+        assert_eq!(line["detail"]["command"], "true");
+        assert_eq!(line["detail"]["exitCode"], 0);
+        assert_eq!(line["detail"]["durationMs"], 42);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn exec_audit_detail_masks_credentials_and_marks_error() {
+        let detail = exec_audit_detail(
+            "mysql --password=hunter2 -e 'SELECT 1'",
+            None,
+            120,
+            Some("ssh.timeout"),
+        );
+        assert_eq!(detail["status"], "error");
+        assert_eq!(detail["error"], "ssh.timeout");
+        assert_eq!(detail["exitCode"], serde_json::Value::Null);
+        let command = detail["command"].as_str().unwrap();
+        assert!(!command.contains("hunter2"));
+        assert!(command.contains("<redacted>"));
+
+        let ok_detail = exec_audit_detail("uptime", Some(0), 42, None);
+        assert_eq!(ok_detail["status"], "ok");
+        assert_eq!(ok_detail["exitCode"], 0);
+        assert_eq!(ok_detail["command"], "uptime");
+    }
+
+    #[test]
+    fn redact_handles_multiple_occurrences_and_multibyte_boundaries() {
+        let multi = redact_command_for_audit("TOKEN=abc --password=def ls");
+        assert!(!multi.contains("abc"));
+        assert!(!multi.contains("def"));
+        assert!(multi.contains("<redacted>"));
+
+        let long_command = format!("echo {} --token=leaked", "中".repeat(300));
+        let redacted = redact_command_for_audit(&long_command);
+        assert!(!redacted.contains("leaked"));
+
+        let plain = redact_command_for_audit("ls -la /tmp");
+        assert_eq!(plain, "ls -la /tmp");
+
+        let trailing = redact_command_for_audit("export TOKEN=");
+        assert!(trailing.ends_with("<redacted>"));
+
+        let multibyte = redact_command_for_audit(&format!("{}中--token=leaked", "a".repeat(510)));
+        assert!(!multibyte.contains("leaked"));
     }
 }
