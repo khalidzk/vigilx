@@ -143,6 +143,8 @@ impl AppInfo {
 pub struct TransferState {
     #[ts(type = "number")]
     pub id: u64,
+    #[ts(type = "number")]
+    pub sftp_id: u64,
     /// `download` 或 `upload`
     pub kind: String,
     pub remote_path: String,
@@ -154,6 +156,10 @@ pub struct TransferState {
     #[ts(type = "number | null")]
     pub total_bytes: Option<u64>,
     pub error: Option<String>,
+    /// 中断分片仍有效，可从 `resume_offset_bytes` 继续。
+    pub resumable: bool,
+    #[ts(type = "number")]
+    pub resume_offset_bytes: u64,
 }
 
 /// 本地目录条目（双栏的本地侧）。

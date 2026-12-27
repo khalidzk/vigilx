@@ -1,6 +1,7 @@
 //! SFTP 命令：打开 / 关闭会话与目录级浏览操作（传输队列在 S4 后续 PR）。
 use crate::ipc::models::SftpEntryKind;
 use tauri::{AppHandle, Emitter, Manager, State};
+use vigilx_core::error::CODE_SFTP_OPERATION_FAILED;
 use vigilx_core::error::{VigilxError, CODE_INTERNAL, CODE_IO};
 use vigilx_core::ssh::sftp::{SftpClient, SftpEntry};
 
@@ -234,9 +235,20 @@ fn emit_transfer_state(app: &AppHandle, state: &TransferState) {
     let _ = app.emit("sftp://transfer", state);
 }
 
+enum TransferOutcome {
+    Completed(u64),
+    Failed {
+        error: VigilxError,
+        resumable: bool,
+        resume_offset: u64,
+    },
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn spawn_transfer(
     app: &AppHandle,
     registry: &Arc<SessionRegistry>,
+    sftp_id: u64,
     handle: Arc<crate::sessions::SftpHandle>,
     kind: &'static str,
     remote_path: String,
@@ -246,6 +258,7 @@ async fn spawn_transfer(
     let id = registry.next_transfer_id();
     let state = Arc::new(StdMutex::new(TransferState {
         id,
+        sftp_id,
         kind: kind.to_string(),
         remote_path: remote_path.clone(),
         local_path: local_path.clone(),
@@ -253,9 +266,12 @@ async fn spawn_transfer(
         bytes_done: 0,
         total_bytes: total,
         error: None,
+        resumable: false,
+        resume_offset_bytes: 0,
     }));
     let cancel = Arc::new(AtomicBool::new(false));
     let record = TransferRecord {
+        sftp_id,
         session_id: handle.session_id.clone(),
         cancel: cancel.clone(),
         state: state.clone(),
@@ -314,28 +330,84 @@ async fn spawn_transfer(
                 )
                 .await
         };
+        let outcome = match result {
+            Ok(bytes) => TransferOutcome::Completed(bytes),
+            Err(error) => {
+                let snapshot = task_state.lock().unwrap().clone();
+                let cancelled = error.code() == vigilx_core::error::CODE_SFTP_CANCELLED;
+                let kind = snapshot.kind.clone();
+                let remote_path = snapshot.remote_path.clone();
+                let local_path = snapshot.local_path.clone();
+                {
+                    let mut first_guard = task_state.lock().unwrap();
+                    first_guard.state = if cancelled { "cancelled" } else { "failed" }.to_string();
+                    if !cancelled {
+                        first_guard.error = Some(error.to_string());
+                    }
+                }
+                let resume_offset =
+                    transfer_resume_offset(&task_client, &kind, &remote_path, &local_path).await;
+                TransferOutcome::Failed {
+                    error,
+                    resumable: resume_offset.is_some(),
+                    resume_offset: resume_offset.unwrap_or_default(),
+                }
+            }
+        };
         {
             let mut guard = task_state.lock().unwrap();
-            match result {
-                Ok(bytes) => {
+            match outcome {
+                TransferOutcome::Completed(bytes) => {
                     guard.state = "completed".to_string();
                     guard.bytes_done = bytes;
                 }
-                Err(error) => {
-                    if error.code() == vigilx_core::error::CODE_SFTP_CANCELLED {
-                        guard.state = "cancelled".to_string();
+                TransferOutcome::Failed {
+                    error,
+                    resumable,
+                    resume_offset,
+                } => {
+                    guard.state = if error.code() == vigilx_core::error::CODE_SFTP_CANCELLED {
+                        "cancelled"
                     } else {
-                        guard.state = "failed".to_string();
-                        guard.error = Some(error.to_string());
+                        "failed"
                     }
+                    .to_string();
+                    guard.error = if error.code() == vigilx_core::error::CODE_SFTP_CANCELLED {
+                        None
+                    } else {
+                        Some(error.to_string())
+                    };
+                    guard.resumable = resumable;
+                    guard.resume_offset_bytes = resume_offset;
                 }
             }
-            let snapshot = guard.clone();
+        }
+        {
+            let snapshot = task_state.lock().unwrap().clone();
             emit_transfer_state(&task_app, &snapshot);
         }
     });
     let snapshot = state.lock().unwrap().clone();
     snapshot
+}
+
+async fn transfer_resume_offset(
+    client: &Arc<SftpClient>,
+    kind: &str,
+    remote_path: &str,
+    local_path: &str,
+) -> Option<u64> {
+    if kind == "download" {
+        client
+            .download_resume_offset(remote_path, Path::new(local_path))
+            .await
+            .unwrap_or(None)
+    } else {
+        client
+            .upload_resume_offset(Path::new(local_path), remote_path)
+            .await
+            .unwrap_or(None)
+    }
 }
 
 #[tauri::command]
@@ -358,6 +430,7 @@ pub async fn sftp_enqueue_download(
     Ok(spawn_transfer(
         &app,
         &sessions.registry,
+        sftp_id,
         handle,
         "download",
         remote_path,
@@ -390,6 +463,7 @@ pub async fn sftp_enqueue_upload(
     Ok(spawn_transfer(
         &app,
         &sessions.registry,
+        sftp_id,
         handle,
         "upload",
         remote_path,
@@ -405,6 +479,74 @@ pub async fn sftp_cancel_transfer(
     transfer_id: u64,
 ) -> Result<bool, VigilxError> {
     Ok(sessions.registry.cancel_transfer(transfer_id).await)
+}
+
+#[tauri::command]
+pub async fn sftp_resume_transfer(
+    app: AppHandle,
+    sessions: State<'_, SshSessions>,
+    transfer_id: u64,
+) -> Result<TransferState, VigilxError> {
+    let claim = sessions.registry.claim_resume_transfer(transfer_id).await?;
+    emit_transfer_state(&app, &claim.state);
+    let handle_result = sessions.registry.sftp(claim.sftp_id).await;
+    let handle = match handle_result {
+        Ok(handle) if handle.session_id == claim.session_id => handle,
+        Ok(handle) => {
+            let rollback_state = claim.rollback_state.clone();
+            sessions
+                .registry
+                .rollback_resume_transfer(transfer_id, rollback_state.clone())
+                .await;
+            emit_transfer_state(&app, &rollback_state);
+            return Err(VigilxError::coded(
+                CODE_SFTP_OPERATION_FAILED,
+                format!(
+                    "resume session mismatch: expected {}, got {}",
+                    claim.session_id, handle.session_id
+                ),
+            ));
+        }
+        Err(error) => {
+            let rollback_state = claim.rollback_state.clone();
+            sessions
+                .registry
+                .rollback_resume_transfer(transfer_id, rollback_state.clone())
+                .await;
+            emit_transfer_state(&app, &rollback_state);
+            return Err(error);
+        }
+    };
+    crate::audit::record(
+        &app,
+        &sessions.audit,
+        "file_resume",
+        &claim.session_id,
+        serde_json::json!({
+            "transferId": transfer_id,
+            "remotePath": claim.remote_path.as_str(),
+            "localPath": claim.local_path.as_str(),
+            "offset": claim.resume_offset_bytes,
+        }),
+    );
+    let kind = if claim.kind == "download" {
+        "download"
+    } else {
+        "upload"
+    };
+    let new_state = spawn_transfer(
+        &app,
+        &sessions.registry,
+        claim.sftp_id,
+        handle,
+        kind,
+        claim.remote_path,
+        claim.local_path,
+        claim.total_bytes,
+    )
+    .await;
+    sessions.registry.remove_transfer(transfer_id).await;
+    Ok(new_state)
 }
 
 #[tauri::command]
@@ -689,6 +831,7 @@ pub async fn sftp_upload_dir(
         spawn_transfer(
             &app,
             &sessions.registry,
+            sftp_id,
             handle.clone(),
             "upload",
             remote.clone(),

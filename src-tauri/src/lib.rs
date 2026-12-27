@@ -76,6 +76,7 @@ pub fn run() {
             commands::sftp::sftp_enqueue_download,
             commands::sftp::sftp_enqueue_upload,
             commands::sftp::sftp_cancel_transfer,
+            commands::sftp::sftp_resume_transfer,
             commands::sftp::sftp_transfer_list,
             commands::sftp::audit_export,
             commands::sftp::sftp_edit_open,

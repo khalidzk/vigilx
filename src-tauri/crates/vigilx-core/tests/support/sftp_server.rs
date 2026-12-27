@@ -17,6 +17,7 @@ pub struct SftpServer {
     root: PathBuf,
     next_id: AtomicU32,
     handles: Mutex<HashMap<String, OpenEntry>>,
+    reject_setstat: bool,
 }
 
 enum OpenEntry {
@@ -33,11 +34,12 @@ enum OpenEntry {
 }
 
 impl SftpServer {
-    pub fn new(root: impl Into<PathBuf>) -> Self {
+    pub fn new(root: impl Into<PathBuf>, reject_setstat: bool) -> Self {
         Self {
             root: root.into(),
             next_id: AtomicU32::new(1),
             handles: Mutex::new(HashMap::new()),
+            reject_setstat,
         }
     }
 
@@ -92,14 +94,46 @@ impl SftpServer {
             .map(|duration| duration.as_secs() as u32);
         FileAttributes {
             size: Some(metadata.len()),
-            // SFTP v3 的 permissions 是完整 POSIX mode：文件类型在高位（S_IFDIR 0o040000 / S_IFREG 0o100000）。
+            #[cfg(unix)]
+            permissions: {
+                use std::os::unix::fs::PermissionsExt;
+                Some(metadata.permissions().mode())
+            },
+            #[cfg(windows)]
             permissions: Some(if metadata.is_dir() {
                 0o040755
+            } else if metadata.permissions().readonly() {
+                0o100444
             } else {
                 0o100644
             }),
             mtime,
             ..Default::default()
+        }
+    }
+
+    fn apply_permissions(path: &std::path::Path, attrs: &FileAttributes) {
+        let Some(mode) = attrs.permissions else {
+            return;
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let permissions = std::fs::Permissions::from_mode(mode & 0o777);
+            if let Err(error) = std::fs::set_permissions(path, permissions) {
+                eprintln!("test sftp set permissions: {error}");
+            }
+        }
+        #[cfg(windows)]
+        {
+            let mut permissions = match std::fs::metadata(path) {
+                Ok(metadata) => metadata.permissions(),
+                Err(_) => return,
+            };
+            permissions.set_readonly(mode & 0o200 == 0);
+            if let Err(error) = std::fs::set_permissions(path, permissions) {
+                eprintln!("test sftp set permissions: {error}");
+            }
         }
     }
 }
@@ -216,20 +250,44 @@ impl russh_sftp::server::Handler for SftpServer {
         Ok(Self::ok(id))
     }
 
+    async fn setstat(
+        &mut self,
+        id: u32,
+        path: SftpString,
+        attrs: FileAttributes,
+    ) -> Result<Status, Self::Error> {
+        if self.reject_setstat {
+            return Err(StatusCode::OpUnsupported);
+        }
+        let resolved = self.resolve(&path)?;
+        std::fs::metadata(&resolved).map_err(|error| Self::io_code(&error))?;
+        Self::apply_permissions(&resolved, &attrs);
+        Ok(Self::ok(id))
+    }
+
     async fn open(
         &mut self,
         id: u32,
         filename: SftpString,
         flags: OpenFlags,
-        _attrs: FileAttributes,
+        attrs: FileAttributes,
     ) -> Result<Handle, Self::Error> {
         let resolved = self.resolve(&filename)?;
+        let existed = resolved.exists();
         let writable = flags.contains(OpenFlags::WRITE) || flags.contains(OpenFlags::CREATE);
-        let buffer = if flags.contains(OpenFlags::CREATE) && !resolved.exists() {
+        if writable && existed && !flags.contains(OpenFlags::TRUNCATE) {
+            let metadata = std::fs::metadata(&resolved).map_err(|error| Self::io_code(&error))?;
+            if metadata.permissions().readonly() {
+                return Err(StatusCode::PermissionDenied);
+            }
+        }
+        let buffer = if flags.contains(OpenFlags::CREATE) && !existed {
             std::fs::write(&resolved, b"").map_err(|error| Self::io_code(&error))?;
+            Self::apply_permissions(&resolved, &attrs);
             Vec::new()
         } else if flags.contains(OpenFlags::TRUNCATE) {
             std::fs::write(&resolved, b"").map_err(|error| Self::io_code(&error))?;
+            Self::apply_permissions(&resolved, &attrs);
             Vec::new()
         } else {
             std::fs::read(&resolved).map_err(|error| Self::io_code(&error))?
