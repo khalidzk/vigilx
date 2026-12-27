@@ -98,7 +98,7 @@
     { "id": "PRD-THM-001", "title": "已安装主题包", "milestone": "M2", "priority": "P1", "status": "planned", "release": "0.2", "spec": "docs/specs/0003-platform-services.md", "plan": "docs/plans/2026-12-22-platform-foundation.md", "verification": ["plugins/schema/theme.schema.json 校验主题包样本","对比度门禁拒绝不合规主题"] },
     { "id": "PRD-WORK-001", "title": "三栏工作台", "milestone": "M1", "priority": "P0", "status": "pending", "release": "0.1" },
     { "id": "PRD-WORK-002", "title": "布局方案", "milestone": "M2", "priority": "P1", "status": "pending", "release": "0.2" },
-    { "id": "PRD-WORK-003", "title": "全局传输中心", "milestone": "M1", "priority": "P0", "status": "pending", "release": "0.1" },
+    { "id": "PRD-WORK-003", "title": "全局传输中心", "milestone": "M1", "priority": "P0", "status": "implemented", "release": "0.1", "spec": "docs/specs/0005-m1-workbench.md", "plan": "docs/plans/2026-12-24-m1-workbench.md", "verification": ["pnpm test -- src/components/Transfers", "pnpm e2e:browser"], "tests": ["src/components/Transfers/TransferCenter.test.tsx"], "code": ["src/components/Transfers/TransferCenter.tsx", "src/components/AppShell/AppShell.tsx", "src/components/Workbench/IconRail.tsx"], "evidence": ["2026-12-27 PR-D2：全局传输中心聚合所有会话传输事件（进度 / 瞬时速度 / 状态 / 取消 / 续传 / 失败重试），IconRail transfer 视图接线；测试覆盖聚合、取消、续传、上传/下载重试和速度更新"] },
     { "id": "PRD-WORK-004", "title": "快捷命令条", "milestone": "M2", "priority": "P1", "status": "pending", "release": "0.2" }
   ]
 }
