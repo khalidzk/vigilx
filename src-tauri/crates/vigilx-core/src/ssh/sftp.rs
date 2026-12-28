@@ -727,7 +727,7 @@ fn apply_local_permissions(
     {
         use std::os::unix::fs::PermissionsExt;
         let permissions = std::fs::Permissions::from_mode(mode);
-        path.set_permissions(permissions)
+        std::fs::set_permissions(path, permissions)
             .map_err(|error| VigilxError::coded(CODE_IO, format!("local permissions: {error}")))?;
         Ok(())
     }

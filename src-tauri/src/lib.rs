@@ -32,6 +32,7 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
+            crate::credentials::init_default_store()?;
             let known_hosts_dir = app.path().app_local_data_dir()?.join("ssh");
             let known_hosts_path = known_hosts_dir.join("known_hosts.json");
             let registry = sessions::SessionRegistry::new(Arc::new(Mutex::new(KnownHosts::load(
