@@ -21,6 +21,7 @@ import {
   sftpUploadDir,
   sftpEnqueueUpload,
   sftpCancelTransfer,
+  sftpResumeTransfer,
   onSftpTransfer,
   type LocalEntry,
   type SftpEntry,
@@ -51,6 +52,7 @@ const FilesPane: Component<FilesPaneProps> = (props) => {
   const [transfers, setTransfers] = createSignal<TransferState[]>([]);
   const [editing, setEditing] = createSignal<EditOpened | null>(null);
   const [dragging, setDragging] = createSignal(false);
+  const [resumingId, setResumingId] = createSignal<number>();
 
   const loadLocal = async (path: string) => {
     try {
@@ -106,6 +108,7 @@ const FilesPane: Component<FilesPaneProps> = (props) => {
     () => {
       let unlisten: (() => void) | undefined;
       void onSftpTransfer((state) => {
+        if (state.sftpId !== sftpId()) return;
         setTransfers((list) => {
           const index = list.findIndex((item) => item.id === state.id);
           if (index === -1) return [...list, state];
@@ -425,6 +428,7 @@ const FilesPane: Component<FilesPaneProps> = (props) => {
                         `transfers.state.${transfer.state as
                           | "queued"
                           | "running"
+                        | "resuming"
                           | "completed"
                           | "failed"
                           | "cancelled"}`,
@@ -439,6 +443,39 @@ const FilesPane: Component<FilesPaneProps> = (props) => {
                         onClick={() => void sftpCancelTransfer(transfer.id)}
                       >
                         {t("transfers.cancel")}
+                      </button>
+                    </Show>
+                    <Show
+                      when={transfer.resumable && (transfer.state === "failed" || transfer.state === "cancelled")}
+                    >
+                      <button
+                        type="button"
+                        disabled={resumingId() !== undefined}
+                        onClick={() => {
+                          const currentSftpId = sftpId();
+                          if (currentSftpId === undefined || resumingId() !== undefined) return;
+                          setResumingId(transfer.id);
+                          void (async () => {
+                            try {
+                              const next = await sftpResumeTransfer(transfer.id);
+                              setTransfers((list) => {
+                                const withoutOld = list.filter((item) => item.id !== transfer.id);
+                                if (next.sftpId !== currentSftpId) return withoutOld;
+                                const index = withoutOld.findIndex((item) => item.id === next.id);
+                                if (index === -1) return [...withoutOld, next];
+                                const updated = [...withoutOld];
+                                updated[index] = next;
+                                return updated;
+                              });
+                            } catch (caught) {
+                              setRemoteError(describeError(caught, t, hasMessage));
+                            } finally {
+                              setResumingId(undefined);
+                            }
+                          })();
+                        }}
+                      >
+                        {t("transfers.resume")}
                       </button>
                     </Show>
                   </li>

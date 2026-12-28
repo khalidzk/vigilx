@@ -15,6 +15,7 @@ import IconRail from "../Workbench/IconRail";
 import WorkspaceTabs from "../Workbench/WorkspaceTabs";
 import CommandBar from "../Workbench/CommandBar";
 import MonitorPanel from "../Monitor/MonitorPanel";
+import TransferCenter from "../Transfers/TransferCenter";
 
 const TerminalPane = lazy(() => import("../Terminal/TerminalPane"));
 
@@ -38,7 +39,7 @@ const AppShell: Component<AppShellProps> = (props) => {
   const [dialogGroupId, setDialogGroupId] = createSignal<string | null>(null);
   const [savingHost, setSavingHost] = createSignal(false);
   const [importing, setImporting] = createSignal(false);
-  const [view, setView] = createSignal<"terminal" | "files">("terminal");
+  const [view, setView] = createSignal<"terminal" | "files" | "transfer">("terminal");
   const [auditBroken, setAuditBroken] = createSignal(false);
 
   // 审计写入失败 → 状态栏告警（进程内一次性订阅）。
@@ -202,7 +203,7 @@ const AppShell: Component<AppShellProps> = (props) => {
   return (
     <div class="app-shell" data-theme-mode={props.activeTheme}>
       <IconRail
-        active={view() === "files" ? "files" : "terminal"}
+        active={view()}
         onSelect={(id) => setView(id)}
       />
       <aside class="app-panel host-panel">
@@ -228,7 +229,9 @@ const AppShell: Component<AppShellProps> = (props) => {
           <Show
             when={view() === "terminal"}
             fallback={
-              <FilesPane sessionId={sessionId()} />
+              <Show when={view() === "files"} fallback={<TransferCenter />}>
+                <FilesPane sessionId={sessionId()} />
+              </Show>
             }
           >
             <Loading fallback={<section class="terminal-placeholder">...</section>}>

@@ -31,6 +31,8 @@ pub struct TestServerState {
     pub keyboard_prompts: usize,
     /// 配置后 "sftp" 子系统由进程内磁盘型服务端提供（chroot 到该目录）
     pub sftp_root: Option<PathBuf>,
+    /// 模拟不支持 setstat 的受限 SFTP 网关
+    pub reject_sftp_setstat: bool,
 }
 
 #[derive(Clone)]
@@ -172,7 +174,11 @@ impl russh::server::Handler for TestServer {
         self.sftp_channel = Some(channel_id);
         session.channel_success(channel_id)?;
         let stream = channel.into_stream();
-        russh_sftp::server::run(stream, sftp_server::SftpServer::new(root)).await;
+        russh_sftp::server::run(
+            stream,
+            sftp_server::SftpServer::new(root, self.state.lock().await.reject_sftp_setstat),
+        )
+        .await;
         Ok(())
     }
 

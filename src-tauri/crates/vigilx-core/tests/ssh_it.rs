@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use russh::ChannelMsg;
+use russh_sftp::protocol::FileAttributes;
 use tokio::sync::Mutex;
 use vigilx_core::error::{
     VigilxError, CODE_SSH_AUTH_FAILED, CODE_SSH_HOST_KEY_CHANGED, CODE_SSH_TIMEOUT,
@@ -47,6 +48,44 @@ fn options(port: u16, auth: AuthMethod) -> ConnectOptions {
         exec_timeout_secs: 30,
         proxy: None,
     }
+}
+
+async fn sftp_fixture_with_state(
+    state: TestServerState,
+) -> (Fixture, SshSession, SftpClient, tempfile::TempDir) {
+    let sftp_dir = tempfile::tempdir().expect("SFTP 根目录");
+    let fx = fixture(TestServerState {
+        user: TEST_USER.into(),
+        password: TEST_PASSWORD.into(),
+        allowed_public_keys: vec![],
+        sftp_root: Some(sftp_dir.path().to_path_buf()),
+        ..state
+    })
+    .await;
+    let mut session = SshSession::connect(
+        options(fx.port, AuthMethod::Password(TEST_PASSWORD.to_string())),
+        fx.known_hosts.clone(),
+    )
+    .await
+    .expect("连接必须成功");
+    let channel = session
+        .open_session_channel()
+        .await
+        .expect("打开 sftp 通道");
+    let sftp = SftpClient::open(channel).await.expect("sftp 握手必须成功");
+    (fx, session, sftp, sftp_dir)
+}
+
+async fn sftp_fixture() -> (Fixture, SshSession, SftpClient, tempfile::TempDir) {
+    sftp_fixture_with_state(TestServerState::default()).await
+}
+
+async fn readonly_sftp_fixture() -> (Fixture, SshSession, SftpClient, tempfile::TempDir) {
+    sftp_fixture_with_state(TestServerState {
+        reject_sftp_setstat: true,
+        ..Default::default()
+    })
+    .await
 }
 
 #[tokio::test]
@@ -670,6 +709,450 @@ async fn remote_edit_detects_conflict_then_overwrites_with_force() {
         &content_hash(&edited),
         &sftp.read_file("/config.yml").await.expect("再次读取")
     ));
+
+    sftp.close().await.expect("close");
+    session.disconnect().await;
+}
+
+#[tokio::test]
+async fn sftp_download_cancel_keeps_a_resumable_part_and_resume_completes() {
+    let (_fx, mut session, sftp, _sftp_dir) = sftp_fixture().await;
+    let source: Vec<u8> = (0..192 * 1024u32)
+        .map(|index| (index % 239) as u8)
+        .collect();
+    sftp.write_file("/resume.bin", &source)
+        .await
+        .expect("写远端");
+
+    let download_dir = tempfile::tempdir().expect("下载目录");
+    let target = download_dir.path().join("resume.bin");
+    let part = download_dir.path().join("resume.bin.vigilx-part");
+    let cancelled = std::sync::atomic::AtomicBool::new(false);
+    let chunks = std::sync::atomic::AtomicUsize::new(0);
+    let error = sftp
+        .download_to_file(
+            "/resume.bin",
+            &target,
+            &|_, _| {
+                if chunks.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+                    cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            },
+            &cancelled,
+        )
+        .await
+        .expect_err("第一次必须取消");
+    assert_eq!(error.code(), vigilx_core::error::CODE_SFTP_CANCELLED);
+    assert!(!target.exists(), "未完成前不能出现最终文件");
+    assert!(part.exists(), "取消后必须保留可续传分片");
+
+    let progress = std::sync::Mutex::<Vec<u64>>::default();
+    let resumed = sftp
+        .download_to_file(
+            "/resume.bin",
+            &target,
+            &|done, _| progress.lock().unwrap().push(done),
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .await
+        .expect("续传必须成功");
+    assert_eq!(resumed, source.len() as u64);
+    assert_eq!(std::fs::read(&target).expect("读最终文件"), source);
+    assert!(!part.exists(), "完成后必须清理分片");
+    assert!(!target
+        .with_file_name("resume.bin.vigilx-meta.json")
+        .exists());
+
+    sftp.close().await.expect("close");
+    session.disconnect().await;
+    let seen = progress.lock().unwrap();
+    assert!(!seen.is_empty(), "恢复下载必须有进度");
+    assert!(seen[0] >= 64 * 1024, "恢复下载必须从分片偏移开始");
+}
+
+#[tokio::test]
+async fn sftp_download_restarts_when_the_part_exceeds_the_source() {
+    let (_fx, mut session, sftp, _sftp_dir) = sftp_fixture().await;
+    let source: Vec<u8> = (0..64 * 1024u32).map(|index| (index % 211) as u8).collect();
+    sftp.write_file("/resume.bin", &source)
+        .await
+        .expect("写远端");
+    let download_dir = tempfile::tempdir().expect("下载目录");
+    let target = download_dir.path().join("resume.bin");
+    let part = download_dir.path().join("resume.bin.vigilx-part");
+    let cancelled = std::sync::atomic::AtomicBool::new(false);
+    let error = sftp
+        .download_to_file(
+            "/resume.bin",
+            &target,
+            &|_, _| cancelled.store(true, std::sync::atomic::Ordering::Relaxed),
+            &cancelled,
+        )
+        .await
+        .expect_err("第一次必须取消");
+    assert_eq!(error.code(), vigilx_core::error::CODE_SFTP_CANCELLED);
+    let mut oversized = source.clone();
+    oversized.push(7);
+    std::fs::write(&part, &oversized).expect("写超长分片");
+
+    let restarted = sftp
+        .download_to_file(
+            "/resume.bin",
+            &target,
+            &|_, _| {},
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .await
+        .expect("超长分片必须重启");
+    assert_eq!(restarted, source.len() as u64);
+    assert_eq!(std::fs::read(&target).expect("读最终文件"), source);
+
+    sftp.close().await.expect("close");
+    session.disconnect().await;
+}
+
+#[tokio::test]
+async fn sftp_download_restarts_when_the_sidecar_is_corrupt() {
+    let (_fx, mut session, sftp, _sftp_dir) = sftp_fixture().await;
+    let source: Vec<u8> = (0..64 * 1024u32).map(|index| (index % 173) as u8).collect();
+    sftp.write_file("/resume.bin", &source)
+        .await
+        .expect("写远端");
+    let download_dir = tempfile::tempdir().expect("下载目录");
+    let target = download_dir.path().join("resume.bin");
+    let part = download_dir.path().join("resume.bin.vigilx-part");
+    let sidecar = download_dir.path().join("resume.bin.vigilx-meta.json");
+    let cancelled = std::sync::atomic::AtomicBool::new(false);
+    let error = sftp
+        .download_to_file(
+            "/resume.bin",
+            &target,
+            &|_, _| cancelled.store(true, std::sync::atomic::Ordering::Relaxed),
+            &cancelled,
+        )
+        .await
+        .expect_err("第一次必须取消");
+    assert_eq!(error.code(), vigilx_core::error::CODE_SFTP_CANCELLED);
+    std::fs::write(&sidecar, b"{broken").expect("写损坏 sidecar");
+
+    let restarted = sftp
+        .download_to_file(
+            "/resume.bin",
+            &target,
+            &|_, _| {},
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .await
+        .expect("损坏 sidecar 必须重启");
+    assert_eq!(restarted, source.len() as u64);
+    assert_eq!(std::fs::read(&target).expect("读最终文件"), source);
+    assert!(!part.exists());
+    assert!(!sidecar.exists());
+
+    sftp.close().await.expect("close");
+    session.disconnect().await;
+}
+
+#[tokio::test]
+async fn sftp_download_discards_a_part_when_the_remote_source_changes() {
+    let (_fx, mut session, sftp, _sftp_dir) = sftp_fixture().await;
+    let source: Vec<u8> = (0..192 * 1024u32)
+        .map(|index| (index % 241) as u8)
+        .collect();
+    sftp.write_file("/resume.bin", &source)
+        .await
+        .expect("写远端");
+    let download_dir = tempfile::tempdir().expect("下载目录");
+    let target = download_dir.path().join("resume.bin");
+    let part = download_dir.path().join("resume.bin.vigilx-part");
+    let cancelled = std::sync::atomic::AtomicBool::new(false);
+    let chunks = std::sync::atomic::AtomicUsize::new(0);
+    let error = sftp
+        .download_to_file(
+            "/resume.bin",
+            &target,
+            &|_, _| {
+                if chunks.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+                    cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            },
+            &cancelled,
+        )
+        .await
+        .expect_err("第一次必须取消");
+    assert_eq!(error.code(), vigilx_core::error::CODE_SFTP_CANCELLED);
+    assert!(part.exists(), "前置条件：必须已有分片");
+
+    let changed: Vec<u8> = (0..96 * 1024u32).map(|index| (index % 197) as u8).collect();
+    sftp.write_file("/resume.bin", &changed)
+        .await
+        .expect("修改远端");
+    let restarted = sftp
+        .download_to_file(
+            "/resume.bin",
+            &target,
+            &|_, _| {},
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .await
+        .expect("源变化后必须重新下载");
+    assert_eq!(restarted, changed.len() as u64);
+    assert_eq!(std::fs::read(&target).expect("读最终文件"), changed);
+    assert!(!part.exists(), "源变化后旧分片必须清理");
+
+    sftp.close().await.expect("close");
+    session.disconnect().await;
+}
+
+#[tokio::test]
+async fn sftp_upload_cancel_keeps_a_resumable_part_and_resume_completes() {
+    let (_fx, mut session, sftp, _sftp_dir) = sftp_fixture().await;
+    let upload_dir = tempfile::tempdir().expect("上传目录");
+    let source_path = upload_dir.path().join("resume-source.bin");
+    let source: Vec<u8> = (0..192 * 1024u32)
+        .map(|index| (index % 223) as u8)
+        .collect();
+    std::fs::write(&source_path, &source).expect("写本地源");
+    let remote_part = "/resume.bin.vigilx-part";
+
+    let cancelled = std::sync::atomic::AtomicBool::new(false);
+    let chunks = std::sync::atomic::AtomicUsize::new(0);
+    let error = sftp
+        .upload_from_file(
+            &source_path,
+            "/resume.bin",
+            &|_, _| {
+                if chunks.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+                    cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            },
+            &cancelled,
+        )
+        .await
+        .expect_err("第一次必须取消");
+    assert_eq!(error.code(), vigilx_core::error::CODE_SFTP_CANCELLED);
+    assert!(!sftp.try_exists("/resume.bin").await.expect("stat final"));
+    assert!(sftp.try_exists(remote_part).await.expect("stat part"));
+    sftp.set_remote_metadata(
+        remote_part,
+        FileAttributes {
+            permissions: Some(0o444),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("模拟发布失败留下的只读分片");
+
+    let resumed = sftp
+        .upload_from_file(
+            &source_path,
+            "/resume.bin",
+            &|_, _| {},
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .await
+        .expect("续传必须成功");
+    assert_eq!(resumed, source.len() as u64);
+    assert_eq!(
+        sftp.read_file("/resume.bin").await.expect("读最终文件"),
+        source
+    );
+    assert!(!sftp.try_exists(remote_part).await.expect("stat part"));
+
+    sftp.close().await.expect("close");
+    session.disconnect().await;
+}
+
+#[tokio::test]
+async fn sftp_upload_restarts_when_the_sidecar_is_corrupt() {
+    let (_fx, mut session, sftp, _sftp_dir) = sftp_fixture().await;
+    let upload_dir = tempfile::tempdir().expect("上传目录");
+    let source_path = upload_dir.path().join("resume-source.bin");
+    let source: Vec<u8> = (0..64 * 1024u32).map(|index| (index % 181) as u8).collect();
+    std::fs::write(&source_path, &source).expect("写本地源");
+    let remote_part = "/resume.bin.vigilx-part";
+    let remote_sidecar = "/resume.bin.vigilx-meta.json";
+    let cancelled = std::sync::atomic::AtomicBool::new(false);
+    let error = sftp
+        .upload_from_file(
+            &source_path,
+            "/resume.bin",
+            &|_, _| cancelled.store(true, std::sync::atomic::Ordering::Relaxed),
+            &cancelled,
+        )
+        .await
+        .expect_err("第一次必须取消");
+    assert_eq!(error.code(), vigilx_core::error::CODE_SFTP_CANCELLED);
+    sftp.write_file(remote_sidecar, b"{broken")
+        .await
+        .expect("写损坏 sidecar");
+
+    let restarted = sftp
+        .upload_from_file(
+            &source_path,
+            "/resume.bin",
+            &|_, _| {},
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .await
+        .expect("损坏 sidecar 必须重启");
+    assert_eq!(restarted, source.len() as u64);
+    assert_eq!(
+        sftp.read_file("/resume.bin").await.expect("读最终文件"),
+        source
+    );
+    assert!(!sftp.try_exists(remote_part).await.expect("stat part"));
+    assert!(!sftp.try_exists(remote_sidecar).await.expect("stat meta"));
+
+    sftp.close().await.expect("close");
+    session.disconnect().await;
+}
+
+#[tokio::test]
+async fn sftp_upload_discards_a_part_when_the_local_source_changes() {
+    let (_fx, mut session, sftp, _sftp_dir) = sftp_fixture().await;
+    let upload_dir = tempfile::tempdir().expect("上传目录");
+    let source_path = upload_dir.path().join("resume-source.bin");
+    let source: Vec<u8> = (0..192 * 1024u32)
+        .map(|index| (index % 227) as u8)
+        .collect();
+    std::fs::write(&source_path, &source).expect("写本地源");
+    let remote_part = "/resume.bin.vigilx-part";
+    let cancelled = std::sync::atomic::AtomicBool::new(false);
+    let chunks = std::sync::atomic::AtomicUsize::new(0);
+    let error = sftp
+        .upload_from_file(
+            &source_path,
+            "/resume.bin",
+            &|_, _| {
+                if chunks.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+                    cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            },
+            &cancelled,
+        )
+        .await
+        .expect_err("第一次必须取消");
+    assert_eq!(error.code(), vigilx_core::error::CODE_SFTP_CANCELLED);
+    assert!(sftp.try_exists(remote_part).await.expect("stat part"));
+
+    let changed: Vec<u8> = (0..96 * 1024u32).map(|index| (index % 199) as u8).collect();
+    std::fs::write(&source_path, &changed).expect("修改本地源");
+    let restarted = sftp
+        .upload_from_file(
+            &source_path,
+            "/resume.bin",
+            &|_, _| {},
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .await
+        .expect("源变化后必须重新上传");
+    assert_eq!(restarted, changed.len() as u64);
+    assert_eq!(
+        sftp.read_file("/resume.bin").await.expect("读最终文件"),
+        changed
+    );
+    assert!(!sftp.try_exists(remote_part).await.expect("stat part"));
+
+    sftp.close().await.expect("close");
+    session.disconnect().await;
+}
+
+#[tokio::test]
+async fn sftp_upload_restarts_a_readonly_part_when_setstat_is_unsupported() {
+    let (_fx, mut session, sftp, sftp_dir) = readonly_sftp_fixture().await;
+    let upload_dir = tempfile::tempdir().expect("上传目录");
+    let source_path = upload_dir.path().join("readonly-resume.bin");
+    let source: Vec<u8> = (0..96 * 1024u32).map(|index| (index % 193) as u8).collect();
+    std::fs::write(&source_path, &source).expect("写本地源");
+    let cancelled = std::sync::atomic::AtomicBool::new(false);
+    let error = sftp
+        .upload_from_file(
+            &source_path,
+            "/readonly-resume.bin",
+            &|_, _| cancelled.store(true, std::sync::atomic::Ordering::Relaxed),
+            &cancelled,
+        )
+        .await
+        .expect_err("第一次必须取消");
+    assert_eq!(error.code(), vigilx_core::error::CODE_SFTP_CANCELLED);
+    let part_disk = sftp_dir.path().join("readonly-resume.bin.vigilx-part");
+    assert!(part_disk.exists(), "前置条件：必须已有分片");
+    let mut permissions = std::fs::metadata(&part_disk)
+        .expect("读分片元数据")
+        .permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&part_disk, permissions).expect("设置只读分片");
+
+    let restarted = sftp
+        .upload_from_file(
+            &source_path,
+            "/readonly-resume.bin",
+            &|_, _| {},
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .await
+        .expect("setstat 不可用时必须丢弃旧分片并重启");
+    assert_eq!(restarted, source.len() as u64);
+    assert_eq!(
+        sftp.read_file("/readonly-resume.bin")
+            .await
+            .expect("读最终文件"),
+        source
+    );
+
+    sftp.close().await.expect("close");
+    session.disconnect().await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn sftp_transfer_preserves_file_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_fx, mut session, sftp, sftp_dir) = sftp_fixture().await;
+    let remote_source = sftp_dir.path().join("permission-download.bin");
+    std::fs::write(&remote_source, b"download permissions").expect("写远端源");
+    std::fs::set_permissions(&remote_source, std::fs::Permissions::from_mode(0o640))
+        .expect("设置远端权限");
+
+    let download_dir = tempfile::tempdir().expect("下载目录");
+    let download_target = download_dir.path().join("permission-download.bin");
+    sftp.download_to_file(
+        "/permission-download.bin",
+        &download_target,
+        &|_, _| {},
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .await
+    .expect("下载必须成功");
+    let downloaded_mode = std::fs::metadata(&download_target)
+        .expect("下载文件")
+        .permissions()
+        .mode();
+    assert_eq!(downloaded_mode & 0o777, 0o640);
+
+    let upload_dir = tempfile::tempdir().expect("上传目录");
+    let upload_source = upload_dir.path().join("permission-upload.bin");
+    std::fs::write(&upload_source, b"upload permissions").expect("写本地源");
+    std::fs::set_permissions(&upload_source, std::fs::Permissions::from_mode(0o640))
+        .expect("设置本地权限");
+    sftp.upload_from_file(
+        &upload_source,
+        "/permission-upload.bin",
+        &|_, _| {},
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .await
+    .expect("上传必须成功");
+    let remote_metadata = sftp
+        .file_metadata("/permission-upload.bin")
+        .await
+        .expect("读取远端权限");
+    assert_eq!(
+        remote_metadata.permissions.expect("远端必须携带权限") & 0o777,
+        0o640
+    );
 
     sftp.close().await.expect("close");
     session.disconnect().await;

@@ -3,7 +3,7 @@
 /**
  * 一次文件传输的实时状态（`sftp://transfer` 事件与列表命令共用）。
  */
-export type TransferState = { id: number, 
+export type TransferState = { id: number, sftpId: number, 
 /**
  * `download` 或 `upload`
  */
@@ -11,4 +11,8 @@ kind: string, remotePath: string, localPath: string,
 /**
  * `queued` | `running` | `completed` | `failed` | `cancelled`
  */
-state: string, bytesDone: number, totalBytes: number | null, error: string | null, };
+state: string, bytesDone: number, totalBytes: number | null, error: string | null, 
+/**
+ * 中断分片仍有效，可从 `resume_offset_bytes` 继续。
+ */
+resumable: boolean, resumeOffsetBytes: number, };

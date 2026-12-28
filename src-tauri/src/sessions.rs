@@ -1,10 +1,11 @@
-﻿//! SSH 会话与 PTY 注册表（app 层）。核心连接逻辑在 `vigilx_core::ssh`。
+//! SSH 会话与 PTY 注册表（app 层）。核心连接逻辑在 `vigilx_core::ssh`。
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, Mutex, Semaphore};
+use vigilx_core::error::CODE_SFTP_OPERATION_FAILED;
 use vigilx_core::error::{VigilxError, CODE_SFTP_NOT_CONNECTED, CODE_SSH_SESSION_NOT_FOUND};
 use vigilx_core::ssh::known_hosts::KnownHosts;
 use vigilx_core::ssh::session::SshSession;
@@ -26,6 +27,7 @@ pub struct PtyHandle {
 /// 一次文件传输的记录：共享实时状态 + 取消标记。
 #[derive(Clone)]
 pub struct TransferRecord {
+    pub sftp_id: u64,
     pub session_id: String,
     pub cancel: Arc<AtomicBool>,
     pub state: Arc<StdMutex<TransferState>>,
@@ -59,6 +61,18 @@ pub struct SessionRegistry {
     transfer_gate: Arc<Semaphore>,
     sftp_counter: AtomicU64,
     edit_counter: AtomicU64,
+}
+
+pub struct ResumeClaim {
+    pub sftp_id: u64,
+    pub session_id: String,
+    pub kind: String,
+    pub remote_path: String,
+    pub local_path: String,
+    pub total_bytes: Option<u64>,
+    pub resume_offset_bytes: u64,
+    pub state: TransferState,
+    pub rollback_state: TransferState,
 }
 
 impl SessionRegistry {
@@ -201,6 +215,59 @@ impl SessionRegistry {
             .ok_or_else(|| VigilxError::coded(CODE_SFTP_NOT_CONNECTED, format!("transfer-{id}")))
     }
 
+    /// 原子认领续传，防止重复点击或多面板同时写同一分片。
+    pub async fn claim_resume_transfer(
+        &self,
+        transfer_id: u64,
+    ) -> Result<ResumeClaim, VigilxError> {
+        let record = self
+            .transfers
+            .lock()
+            .await
+            .get(&transfer_id)
+            .cloned()
+            .ok_or_else(|| {
+                VigilxError::coded(CODE_SFTP_NOT_CONNECTED, format!("transfer-{transfer_id}"))
+            })?;
+        let mut state = record.state.lock().unwrap();
+        if !state.resumable || !matches!(state.state.as_str(), "failed" | "cancelled") {
+            return Err(VigilxError::coded(
+                CODE_SFTP_OPERATION_FAILED,
+                format!("transfer {transfer_id} is not resumable"),
+            ));
+        }
+        let rollback_state = state.clone();
+        state.state = "resuming".to_string();
+        state.resumable = false;
+        let claim = ResumeClaim {
+            sftp_id: record.sftp_id,
+            session_id: record.session_id.clone(),
+            kind: state.kind.clone(),
+            remote_path: state.remote_path.clone(),
+            local_path: state.local_path.clone(),
+            total_bytes: state.total_bytes,
+            resume_offset_bytes: state.resume_offset_bytes,
+            state: state.clone(),
+            rollback_state,
+        };
+        Ok(claim)
+    }
+
+    pub async fn remove_transfer(&self, id: u64) -> bool {
+        self.transfers.lock().await.remove(&id).is_some()
+    }
+
+    /// resume 认领后的早期失败必须回滚，避免旧记录永久停在 `resuming`。
+    pub async fn rollback_resume_transfer(&self, id: u64, state: TransferState) -> bool {
+        match self.transfers.lock().await.get(&id).cloned() {
+            Some(record) => {
+                *record.state.lock().unwrap() = state;
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn transfer_gate(&self) -> Arc<Semaphore> {
         self.transfer_gate.clone()
     }
@@ -301,7 +368,8 @@ impl PtyHandle {
 
 #[cfg(test)]
 mod tests {
-    use super::SessionRegistry;
+    use super::{SessionRegistry, TransferRecord};
+    use crate::ipc::models::TransferState;
     use std::sync::Arc;
     use tokio::sync::mpsc;
     use tokio::sync::Mutex;
@@ -316,6 +384,52 @@ mod tests {
         let second = registry.new_session_id();
         assert!(first.starts_with("s-") && second.starts_with("s-"));
         assert_ne!(first, second);
+    }
+
+    #[tokio::test]
+    async fn resume_claim_keeps_the_preclaim_state_for_rollback() {
+        let registry = SessionRegistry::new(Arc::new(Mutex::new(
+            KnownHosts::load(std::path::Path::new("__none__")).expect("empty known_hosts"),
+        )));
+        registry
+            .insert_transfer(
+                7,
+                TransferRecord {
+                    sftp_id: 3,
+                    session_id: "s-a".to_string(),
+                    cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                    state: Arc::new(std::sync::Mutex::new(TransferState {
+                        id: 7,
+                        sftp_id: 3,
+                        kind: "download".to_string(),
+                        remote_path: "/resume.bin".to_string(),
+                        local_path: "resume.bin".to_string(),
+                        state: "cancelled".to_string(),
+                        bytes_done: 64 * 1024,
+                        total_bytes: Some(192 * 1024),
+                        error: None,
+                        resumable: true,
+                        resume_offset_bytes: 64 * 1024,
+                    })),
+                },
+            )
+            .await;
+
+        let claim = registry.claim_resume_transfer(7).await.expect("claim");
+        assert_eq!(claim.state.state, "resuming");
+        assert!(!claim.state.resumable);
+        assert_eq!(claim.rollback_state.state, "cancelled");
+        assert!(claim.rollback_state.resumable);
+        assert_eq!(claim.rollback_state.resume_offset_bytes, 64 * 1024);
+
+        registry
+            .rollback_resume_transfer(7, claim.rollback_state.clone())
+            .await;
+        let restored = registry.transfer_list().await;
+        assert_eq!(restored.len(), 1);
+        assert_eq!(restored[0].state, "cancelled");
+        assert!(restored[0].resumable);
+        assert_eq!(restored[0].resume_offset_bytes, 64 * 1024);
     }
 
     struct NullWriter;

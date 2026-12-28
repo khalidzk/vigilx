@@ -688,6 +688,122 @@ body {
   margin: var(--space-2) 0;
 }
 
+.transfer-center {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+}
+
+.transfer-center-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--space-2);
+}
+
+.transfer-center-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.transfer-center-error {
+  color: var(--status-danger);
+  font-size: 12px;
+  margin: 0 0 var(--space-2);
+}
+
+.transfer-center-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.transfer-row {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  background: var(--surface-panel);
+}
+
+.transfer-row-info {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.transfer-row-kind {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.transfer-row-path {
+  font-size: 12px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-row-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.transfer-row-progress progress {
+  flex: 1;
+  min-width: 0;
+  height: 4px;
+}
+
+.transfer-row-speed {
+  min-width: 64px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.transfer-row-actions {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.transfer-row-actions button {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.transfer-row-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.transfer-row-empty {
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
+  background: transparent;
+  border-style: dashed;
+}
+
 .files-columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

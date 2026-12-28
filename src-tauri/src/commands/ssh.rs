@@ -136,18 +136,51 @@ pub async fn connect_ssh(
 /// 在会话上执行单条命令并收集输出。
 #[tauri::command]
 pub async fn exec_ssh(
+    app: AppHandle,
     sessions: State<'_, SshSessions>,
     session_id: String,
     command: String,
 ) -> Result<SshExecResult, VigilxError> {
     let session = sessions.registry.session(&session_id).await?;
-    let output = session.lock().await.exec(&command).await?;
-    Ok(SshExecResult {
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        exit_code: output.exit_code,
-        duration_ms: output.duration_ms,
-    })
+    let started = std::time::Instant::now();
+    let exec_result = session.lock().await.exec(&command).await;
+    match exec_result {
+        Ok(output) => {
+            crate::audit::record(
+                &app,
+                &sessions.audit,
+                "command_exec",
+                &session_id,
+                crate::audit::exec_audit_detail(
+                    &command,
+                    output.exit_code,
+                    output.duration_ms,
+                    None,
+                ),
+            );
+            Ok(SshExecResult {
+                stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+                exit_code: output.exit_code,
+                duration_ms: output.duration_ms,
+            })
+        }
+        Err(error) => {
+            crate::audit::record(
+                &app,
+                &sessions.audit,
+                "command_exec",
+                &session_id,
+                crate::audit::exec_audit_detail(
+                    &command,
+                    None,
+                    started.elapsed().as_millis() as u64,
+                    Some(error.code()),
+                ),
+            );
+            Err(error)
+        }
+    }
 }
 
 /// 打开 PTY + shell；读循环独占通道，输出经 `terminal://output` 事件推送（base64，二进制安全）。

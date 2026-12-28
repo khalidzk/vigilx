@@ -12,6 +12,8 @@ import {
   sftpOpen,
   sftpReadDir,
   sftpUploadDir,
+  sftpResumeTransfer,
+  onSftpTransfer,
   type LocalEntry,
 } from "../../lib/ipc/sftp";
 import { onFileDrop } from "../../lib/ipc/drag";
@@ -25,6 +27,7 @@ vi.mock("../../lib/ipc/sftp", () => ({
   sftpEditOpen: vi.fn(),
   sftpEditSave: vi.fn(),
   sftpCancelTransfer: vi.fn(),
+  sftpResumeTransfer: vi.fn(),
   sftpDownloadFile: vi.fn(),
   sftpEnqueueDownload: vi.fn(),
   sftpEnqueueUpload: vi.fn(),
@@ -67,8 +70,10 @@ describe("FilesPane", () => {
     vi.mocked(sftpEditSave).mockReset();
     vi.mocked(sftpExists).mockReset().mockResolvedValue(false);
     vi.mocked(sftpUploadDir).mockReset();
+    vi.mocked(sftpResumeTransfer).mockReset();
     vi.mocked(sftpEnqueueUpload).mockReset().mockResolvedValue({
       id: 1,
+      sftpId: 7,
       kind: "upload",
       remotePath: "",
       localPath: "",
@@ -76,6 +81,8 @@ describe("FilesPane", () => {
       bytesDone: 0,
       totalBytes: null,
       error: null,
+      resumable: false,
+      resumeOffsetBytes: 0,
     });
     vi.mocked(localPathIsDir).mockReset().mockResolvedValue(false);
   });
@@ -207,6 +214,77 @@ describe("FilesPane", () => {
     await vi.waitFor(() => expect(confirm).toHaveBeenCalled());
     expect(sftpEnqueueUpload).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+    unmount();
+  });
+
+  it("resumes a transfer that has a valid partial part", async () => {
+    vi.mocked(sftpResumeTransfer).mockResolvedValue({
+      id: 12,
+      sftpId: 7,
+      kind: "download",
+      remotePath: "/home/vigilx/resume.bin",
+      localPath: "C:\\tmp\\resume.bin",
+      state: "queued",
+      bytesDone: 0,
+      totalBytes: 192 * 1024,
+      error: null,
+      resumable: false,
+      resumeOffsetBytes: 0,
+    });
+    const { getByText, container, unmount } = await renderConnected();
+    await vi.waitFor(() => expect(onSftpTransfer).toHaveBeenCalled());
+    const handler = vi.mocked(onSftpTransfer).mock.calls.at(-1)![0];
+    handler({
+      id: 11,
+      sftpId: 7,
+      kind: "download",
+      remotePath: "/home/vigilx/resume.bin",
+      localPath: "C:\\tmp\\resume.bin",
+      state: "cancelled",
+      bytesDone: 64 * 1024,
+      totalBytes: 192 * 1024,
+      error: null,
+      resumable: true,
+      resumeOffsetBytes: 64 * 1024,
+    });
+
+    await vi.waitFor(() => expect(getByText("续传")).toBeTruthy());
+    getByText("续传").click();
+    await vi.waitFor(() => expect(sftpResumeTransfer).toHaveBeenCalledWith(11));
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-state="resuming"]')).toBeNull(),
+    );
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-state="queued"]')?.textContent).toContain(
+        "/home/vigilx/resume.bin",
+      ),
+    );
+    unmount();
+  });
+
+  it("localizes an in-progress resume event", async () => {
+    vi.mocked(sftpResumeTransfer).mockImplementation(
+      () => new Promise((resolve) => setTimeout(resolve, 20)),
+    );
+    const { container, unmount } = await renderConnected();
+    await vi.waitFor(() => expect(onSftpTransfer).toHaveBeenCalled());
+    const handler = vi.mocked(onSftpTransfer).mock.calls.at(-1)![0];
+    handler({
+      id: 11,
+      sftpId: 7,
+      kind: "download",
+      remotePath: "/home/vigilx/resume.bin",
+      localPath: "C:\\tmp\\resume.bin",
+      state: "resuming",
+      bytesDone: 64 * 1024,
+      totalBytes: 192 * 1024,
+      error: null,
+      resumable: false,
+      resumeOffsetBytes: 64 * 1024,
+    });
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-state="resuming"]')?.textContent).toContain("续传中"),
+    );
     unmount();
   });
 });

@@ -71,6 +71,15 @@ export function sftpCancelTransfer(transferId: number): Promise<boolean> {
   return invokeCommand<boolean>("sftp_cancel_transfer", { transferId });
 }
 
+/** 从有效中断分片继续传输。 */
+export function sftpResumeTransfer(
+  transferId: number,
+): Promise<TransferState> {
+  return invokeCommand<TransferState>("sftp_resume_transfer", {
+    transferId,
+  });
+}
+
 export function sftpTransferList(): Promise<TransferState[]> {
   return invokeCommand<TransferState[]>("sftp_transfer_list");
 }
