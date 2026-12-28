@@ -22,6 +22,18 @@ export interface Settings {
   diagnostics: {
     enabled: boolean;
   };
+  /** 监控刷新策略（PRD-MON-002/005）：桌面默认 1s，移动端前台 5s；后台暂停。 */
+  monitor: {
+    intervalMs: number;
+    /** 进程卡片刷新间隔（基础指标=intervalMs 同周期；进程/系统信息按分组独立配置）。 */
+    processIntervalMs: number;
+    /** 磁盘容量刷新间隔。 */
+    diskIntervalMs: number;
+    /** 系统信息刷新间隔。 */
+    systemIntervalMs: number;
+    /** 分组批量限流：同一时刻最多 N 个会话并发采集。 */
+    maxConcurrentSessions: number;
+  };
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -31,6 +43,13 @@ export const DEFAULT_SETTINGS: Settings = {
   sidePanel: { width: 320 },
   shortcuts: { ...DEFAULT_SHORTCUTS },
   diagnostics: { enabled: false },
+  monitor: {
+    intervalMs: 1000,
+    processIntervalMs: 1000,
+    diskIntervalMs: 1000,
+    systemIntervalMs: 1000,
+    maxConcurrentSessions: 3,
+  },
 };
 
 const LOCALES = new Set(["auto", "zh-CN", "en-US"]);
@@ -87,6 +106,20 @@ export function parseSettings(input: unknown): { settings: Settings; rejected: s
     rejected.push("diagnostics.enabled");
   }
 
+  const monitor = isRecord(source.monitor) ? source.monitor : {};
+  const intervalMs = Math.round(numberIn(monitor.intervalMs, DEFAULT_SETTINGS.monitor.intervalMs, 500, 60000));
+  if (monitor.intervalMs !== undefined && intervalMs !== monitor.intervalMs) rejected.push("monitor.intervalMs");
+  const processIntervalMs = Math.round(numberIn(monitor.processIntervalMs, DEFAULT_SETTINGS.monitor.processIntervalMs, 500, 60000));
+  if (monitor.processIntervalMs !== undefined && processIntervalMs !== monitor.processIntervalMs) rejected.push("monitor.processIntervalMs");
+  const diskIntervalMs = Math.round(numberIn(monitor.diskIntervalMs, DEFAULT_SETTINGS.monitor.diskIntervalMs, 500, 60000));
+  if (monitor.diskIntervalMs !== undefined && diskIntervalMs !== monitor.diskIntervalMs) rejected.push("monitor.diskIntervalMs");
+  const systemIntervalMs = Math.round(numberIn(monitor.systemIntervalMs, DEFAULT_SETTINGS.monitor.systemIntervalMs, 500, 60000));
+  if (monitor.systemIntervalMs !== undefined && systemIntervalMs !== monitor.systemIntervalMs) rejected.push("monitor.systemIntervalMs");
+  const maxConcurrentSessions = Math.round(numberIn(monitor.maxConcurrentSessions, DEFAULT_SETTINGS.monitor.maxConcurrentSessions, 1, 16));
+  if (monitor.maxConcurrentSessions !== undefined && maxConcurrentSessions !== monitor.maxConcurrentSessions) {
+    rejected.push("monitor.maxConcurrentSessions");
+  }
+
   return {
     settings: {
       locale,
@@ -95,6 +128,7 @@ export function parseSettings(input: unknown): { settings: Settings; rejected: s
       sidePanel: { width },
       shortcuts,
       diagnostics: { enabled: diagnosticsEnabled },
+      monitor: { intervalMs, processIntervalMs, diskIntervalMs, systemIntervalMs, maxConcurrentSessions },
     },
     rejected,
   };

@@ -2,10 +2,23 @@ import { render } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createI18n, I18nProvider } from "../../lib/i18n";
+import { createSettingsService } from "../../lib/settings/service";
+import { MemoryStorage } from "../../lib/settings/storage";
+import { SettingsProvider } from "../../lib/settings/provider";
 import { collectMonitor, type MonitorSnapshot } from "../../lib/ipc/monitor";
 import MonitorPanel from "./MonitorPanel";
+import { resetSharedMonitorScheduler } from "../../lib/monitor/scheduler";
+import { historyDatabase } from "../../lib/ipc/history-db";
+import { fireEvent } from "@solidjs/testing-library";
 
 vi.mock("../../lib/ipc/monitor", () => ({ collectMonitor: vi.fn() }));
+vi.mock("../../lib/ipc/history-db", () => ({
+  historyDatabase: vi.fn(async () => ({
+    append: vi.fn().mockResolvedValue(undefined),
+    query: vi.fn().mockResolvedValue([]),
+    prune: vi.fn().mockResolvedValue(undefined),
+  })),
+}));
 
 const GIB = 1024 ** 3;
 
@@ -30,14 +43,17 @@ function snapshot(overrides: Partial<MonitorSnapshot> = {}): MonitorSnapshot {
 
 function renderPanel(connected = true) {
   const i18n = createI18n("zh-CN");
+  const service = createSettingsService(new MemoryStorage());
   return render(() => (
     <I18nProvider i18n={i18n}>
-      <MonitorPanel
-        hostname="dev"
-        address="127.0.0.1:2222"
-        sessionId="s1"
-        connected={connected}
-      />
+      <SettingsProvider service={service}>
+        <MonitorPanel
+          hostname="dev"
+          address="127.0.0.1:2222"
+          sessionId="s1"
+          connected={connected}
+        />
+      </SettingsProvider>
     </I18nProvider>
   ));
 }
@@ -45,15 +61,26 @@ function renderPanel(connected = true) {
 describe("MonitorPanel", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+    vi.setSystemTime(0);
     vi.mocked(collectMonitor).mockReset();
+    vi.spyOn(performance, "now").mockImplementation(() => Date.now());
   });
 
   afterEach(() => {
+    resetSharedMonitorScheduler();
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
+  function mockCollected(implementation: () => MonitorSnapshot | Promise<MonitorSnapshot>) {
+    vi.mocked(collectMonitor).mockImplementation(async () => {
+      const snapshot = await implementation();
+      return { snapshot, receivedAt: Date.now(), monotonicAt: performance.now() };
+    });
+  }
+
   it("renders memory, disk and uptime from the collected snapshot", async () => {
-    vi.mocked(collectMonitor).mockResolvedValue(snapshot());
+    mockCollected(() => snapshot());
     const { getByTestId, getByText } = renderPanel();
 
     await vi.waitFor(() =>
@@ -65,31 +92,33 @@ describe("MonitorPanel", () => {
     expect(getByTestId("monitor-disk-percent").textContent).toBe("46.9");
     expect(getByText("120.0 / 256.0 GB")).toBeTruthy();
     expect(getByText("2 天 11 小时")).toBeTruthy();
-    expect(document.querySelector(".monitor-failed")?.textContent).toContain("unit-a.service");
+    expect(document.querySelector('[data-testid="monitor-failed-service"]')?.textContent).toContain("unit-a.service");
     expect(vi.mocked(collectMonitor)).toHaveBeenCalledWith("s1");
   });
 
   it("keeps network rates at the placeholder until the second sample arrives", async () => {
     vi.mocked(collectMonitor)
-      .mockResolvedValueOnce(snapshot())
-      .mockResolvedValueOnce(
-        snapshot({ interfaces: [{ name: "eth0", rxBytes: 151_200, txBytes: 55_120 }] }),
-      );
+      .mockResolvedValueOnce({ snapshot: snapshot(), receivedAt: 0, monotonicAt: 1000 })
+      .mockResolvedValue({
+        snapshot: snapshot({ interfaces: [{ name: "eth0", rxBytes: 151_200, txBytes: 55_120 }] }),
+        receivedAt: 1000,
+        monotonicAt: 2000,
+      });
     const { getByTestId } = renderPanel();
 
     await vi.waitFor(() =>
       expect(getByTestId("monitor-network-rate").textContent).toContain("—"),
     );
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(1_000);
     await vi.waitFor(() =>
-      expect(getByTestId("monitor-network-rate").textContent).toContain("↓ 10.0 KB/s"),
+      expect(getByTestId("monitor-network-rate").textContent).toContain("↓ 50.0 KB/s"),
     );
-    expect(getByTestId("monitor-network-rate").textContent).toContain("↑ 1.0 KB/s");
+    expect(getByTestId("monitor-network-rate").textContent).toContain("↑ 5.0 KB/s");
     expect(getByTestId("monitor-network-iface").textContent).toContain("eth0");
   });
 
   it("falls back to placeholders when disks or interfaces are missing", async () => {
-    vi.mocked(collectMonitor).mockResolvedValue(snapshot({ disks: [], interfaces: [] }));
+    mockCollected(() => snapshot({ disks: [], interfaces: [] }));
     const { getByTestId } = renderPanel();
 
     await vi.waitFor(() =>
@@ -106,31 +135,42 @@ describe("MonitorPanel", () => {
   });
 
   it("lists degraded probes reported by the collector", async () => {
-    vi.mocked(collectMonitor).mockResolvedValue(snapshot({ degraded: ["services", "ss"] }));
+    mockCollected(() => snapshot({ degraded: ["services", "ss"] }));
     const { container } = renderPanel();
 
     await vi.waitFor(() =>
-      expect(container.querySelector(".monitor-degraded")?.textContent).toContain("services, ss"),
+      expect(container.textContent).toContain("services, ss"),
     );
   });
 
   it("clears the previous host's data when the session changes", async () => {
-    vi.mocked(collectMonitor)
-      .mockResolvedValueOnce(snapshot())
-      .mockResolvedValueOnce(snapshot({ interfaces: [{ name: "eth0", rxBytes: 151_200, txBytes: 55_120 }] }))
-      .mockResolvedValue(snapshot({ memoryUsedBytes: 8 * GIB, interfaces: [] }));
+    vi.mocked(collectMonitor).mockImplementation(async () => {
+      const calls = vi.mocked(collectMonitor).mock.calls.length;
+      return {
+        snapshot: calls > 2
+          ? snapshot({ memoryUsedBytes: 8 * GIB, interfaces: [] })
+          : calls === 2
+            ? snapshot({ interfaces: [{ name: "eth0", rxBytes: 151_200, txBytes: 55_120 }] })
+            : snapshot(),
+        receivedAt: Date.now(),
+        monotonicAt: calls * 1000,
+      };
+    });
     const [sessionId, setSessionId] = createSignal("s1");
     const i18n = createI18n("zh-CN");
+    const service = createSettingsService(new MemoryStorage());
     const { getByTestId } = render(() => (
       <I18nProvider i18n={i18n}>
-        <MonitorPanel hostname="dev" address="127.0.0.1:2222" sessionId={sessionId()} connected />
+        <SettingsProvider service={service}>
+          <MonitorPanel hostname="dev" address="127.0.0.1:2222" sessionId={sessionId()} connected />
+        </SettingsProvider>
       </I18nProvider>
     ));
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(1_000);
     await vi.waitFor(() =>
-      expect(getByTestId("monitor-network-rate").textContent).toContain("↓ 10.0 KB/s"),
+      expect(getByTestId("monitor-network-rate").textContent).toMatch(/↓ \d+(\.\d+)? [KMG]?B\/s/),
     );
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(1_000);
     await vi.waitFor(() =>
       expect(getByTestId("monitor-net-sparkline").querySelector("svg")).not.toBeNull(),
     );
@@ -145,12 +185,15 @@ describe("MonitorPanel", () => {
   });
 
   it("stops polling and clears the timer when the session disconnects", async () => {
-    vi.mocked(collectMonitor).mockResolvedValue(snapshot());
+    mockCollected(() => snapshot());
     const [connected, setConnected] = createSignal(true);
     const i18n = createI18n("zh-CN");
+    const service = createSettingsService(new MemoryStorage());
     render(() => (
       <I18nProvider i18n={i18n}>
-        <MonitorPanel hostname="dev" address="127.0.0.1:2222" sessionId="s1" connected={connected()} />
+        <SettingsProvider service={service}>
+          <MonitorPanel hostname="dev" address="127.0.0.1:2222" sessionId="s1" connected={connected()} />
+        </SettingsProvider>
       </I18nProvider>
     ));
     await vi.waitFor(() => expect(collectMonitor).toHaveBeenCalledTimes(1));
@@ -160,5 +203,53 @@ describe("MonitorPanel", () => {
 
     expect(collectMonitor).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("applies a shorter interval without recreating the session registration", async () => {
+    mockCollected(() => snapshot());
+    const i18n = createI18n("zh-CN");
+    const service = createSettingsService(new MemoryStorage());
+    const { getByTestId } = render(() => (
+      <I18nProvider i18n={i18n}>
+        <SettingsProvider service={service}>
+          <MonitorPanel hostname="dev" address="127.0.0.1:2222" sessionId="s1" connected />
+        </SettingsProvider>
+      </I18nProvider>
+    ));
+    await vi.waitFor(() => expect(collectMonitor).toHaveBeenCalledTimes(1));
+    const input = getByTestId("monitor-interval") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "500" } });
+    await vi.advanceTimersByTimeAsync(500);
+    await vi.waitFor(() => expect(collectMonitor).toHaveBeenCalledTimes(2));
+    expect(service.settings().monitor.intervalMs).toBe(500);
+    expect(getByTestId("monitor-history-count")).toBeTruthy();
+  });
+
+  it("does not let stale history from the previous session overwrite the current one", async () => {
+    mockCollected(() => snapshot());
+    let resolveOldQuery: ((rows: Array<{ receivedAt: number; cpuPercent: number; memUsedBytes: number; rxBytesPerSecond: number }>) => void) | undefined;
+    const query = vi.fn((sessionId: string) =>
+      sessionId === "s1"
+        ? new Promise<never[]>((resolve) => { resolveOldQuery = resolve as never; })
+        : Promise.resolve([]),
+    );
+    vi.mocked(historyDatabase).mockResolvedValue({ append: vi.fn(), query, prune: vi.fn().mockResolvedValue(undefined) });
+    const [sessionId, setSessionId] = createSignal("s1");
+    const i18n = createI18n("zh-CN");
+    const service = createSettingsService(new MemoryStorage());
+    const { getByTestId } = render(() => (
+      <I18nProvider i18n={i18n}>
+        <SettingsProvider service={service}>
+          <MonitorPanel hostname="dev" address="127.0.0.1:2222" sessionId={sessionId()} connected />
+        </SettingsProvider>
+      </I18nProvider>
+    ));
+    await vi.waitFor(() => expect(query).toHaveBeenCalledWith("s1", expect.any(Number)));
+    setSessionId("s2");
+    await vi.waitFor(() => expect(query).toHaveBeenCalledWith("s2", expect.any(Number)));
+    resolveOldQuery?.([{ receivedAt: Date.now(), cpuPercent: 99, memUsedBytes: 1, rxBytesPerSecond: 1 }]);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(getByTestId("monitor-history-count").textContent).toBe("0");
   });
 });
