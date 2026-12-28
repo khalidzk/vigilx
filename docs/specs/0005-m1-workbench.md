@@ -68,9 +68,9 @@ M1 验收后走 `release-promote.yml` 晋升 Stable（ADR-0003）。
 
 - macOS 双矩阵：`macos-latest`（arm64）+ `macos-15-intel`（x86_64），timeout ≥ 45min。
 - Linux 更新器产物：调研并落地 `AppImage.tar.gz` + `.sig`（`daily.json` 多平台）。
-- Edge 路径守卫：docs / CI-only 变更是否跳过发版（需维护者最终确认策略）。
+- Edge 路径守卫：维护者已确认采用策略 A（2026-12-28）——docs / CI-only 变更不跳过发版，main 每次 CI 全绿合入都产生 Edge 版本；保持通道文件与代码同步，不为路径白名单引入漏发风险。
 - 性能补测：1 监控会话内存、真冷启动；多会话内存基线（≤ 6 窗格目标在 M2，先建基线）。
-- keyring 卸载评估：是否在卸载时提供凭据清理 hook。
+- keyring 卸载评估：维护者已确认采用方案 B（2026-12-28）——不加卸载 hook，避免覆盖安装/升级误删凭据；后续独立小 PR 在设置中心提供"清除全部凭据"（确认对话框 + 删除 keyring 条目 + 清空 SQLite 引用），作为独立排期项。
 
 ## 4. 数据与接口边界
 
