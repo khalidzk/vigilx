@@ -45,4 +45,16 @@ describe("registerGlobalShortcuts", () => {
     expect(openSettings).toHaveBeenCalledTimes(1);
     cleanup();
   });
+
+  it("lets the terminal own Ctrl+F for buffer search", () => {
+    const toggleFiles = vi.fn();
+    const cleanup = registerGlobalShortcuts(() => DEFAULT_SHORTCUTS, { toggleFiles });
+    const terminal = document.createElement("div");
+    terminal.className = "terminal-container";
+    document.body.append(terminal);
+    terminal.dispatchEvent(new KeyboardEvent("keydown", { key: "F", ctrlKey: true, bubbles: true }));
+    expect(toggleFiles).not.toHaveBeenCalled();
+    terminal.remove();
+    cleanup();
+  });
 });

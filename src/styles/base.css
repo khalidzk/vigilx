@@ -442,6 +442,7 @@ body {
 .terminal-area {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }
@@ -1040,6 +1041,203 @@ body {
 
 .settings-switch input {
   accent-color: var(--accent);
+}
+
+.multipane-host {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.multipane-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) var(--space-1);
+}
+
+.multipane-tabs {
+  display: inline-flex;
+  gap: 2px;
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.multipane-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.multipane-actions button {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.multipane-actions button:hover {
+  color: var(--text-primary);
+}
+
+.multipane-broadcast-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.multipane-broadcast-toggle input {
+  accent-color: var(--accent);
+}
+
+.multipane-broadcast-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-md);
+  margin: 0 var(--space-2) var(--space-1);
+  background: var(--surface-panel);
+}
+
+.multipane-broadcast-bar strong {
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.multipane-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.multipane-target input {
+  accent-color: var(--accent);
+}
+
+.multipane-layout {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.multipane-split {
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+}
+
+.multipane-leaf {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid transparent;
+  display: flex;
+  flex-direction: column;
+}
+
+.multipane-close {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  z-index: 5;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.multipane-close:hover {
+  color: var(--text-primary);
+}
+
+.multipane-gutter {
+  background: var(--border-subtle);
+  touch-action: none;
+}
+
+.multipane-gutter.row {
+  cursor: col-resize;
+}
+
+.multipane-gutter.column {
+  cursor: row-resize;
+}
+
+.multipane-confirm {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  background: var(--overlay-bg);
+  z-index: 60;
+}
+
+.multipane-confirm p {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.multipane-confirm button {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
+.terminal-search {
+  align-items: center;
+  gap: 4px;
+  padding: 0 var(--space-2) var(--space-1);
+}
+
+.terminal-search input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-panel2);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 8px;
+}
+
+.terminal-search button {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 8px;
+  cursor: pointer;
 }
 
 .settings-save-badge {

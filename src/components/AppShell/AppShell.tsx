@@ -20,7 +20,7 @@ import SettingsDialog from "../Settings/SettingsDialog";
 import { useGlobalShortcuts } from "../../lib/shortcuts/use-global-shortcuts";
 import { useSettingsService } from "../../lib/settings/provider";
 
-const TerminalPane = lazy(() => import("../Terminal/TerminalPane"));
+const MultipaneHost = lazy(() => import("../Terminal/MultipaneHost"));
 
 interface AppShellProps {
   activeTheme: "light" | "dark";
@@ -249,7 +249,9 @@ const AppShell: Component<AppShellProps> = (props) => {
             }
           >
             <Loading fallback={<section class="terminal-placeholder">...</section>}>
-              <TerminalPane sessionId={sessionId()} />
+              <Show when={sessionId() ?? "none"} keyed>
+                {(id) => <MultipaneHost sessionId={id === "none" ? undefined : id} />}
+              </Show>
             </Loading>
           </Show>
         </div>

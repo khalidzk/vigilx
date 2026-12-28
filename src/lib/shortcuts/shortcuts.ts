@@ -32,6 +32,9 @@ export const RESERVED_TERMINAL_ACCELERATORS: readonly string[] = [
   "Ctrl+Z",
 ];
 
+/** Ctrl+F 保留给屏内搜索（xterm 打开搜索框），不做全局文件切换。 */
+export const SEARCH_ACCELERATOR = "Ctrl+F";
+
 /** 系统保留组合（窗口 / 桌面级快捷键，浏览器无法可靠拦截）。 */
 export const RESERVED_SYSTEM_ACCELERATORS: readonly string[] = [
   "Alt+Tab",
