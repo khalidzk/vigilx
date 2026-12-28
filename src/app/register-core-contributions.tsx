@@ -2,11 +2,11 @@ import { useI18n } from "../lib/i18n";
 import { registerStatusBarItem, registerSettingsSection } from "../lib/extensions/slots";
 import {
   AppearanceSection,
-  DiagnosticsSection,
   GeneralSection,
-  ShortcutsSection,
   AboutSection,
 } from "../components/Settings/sections";
+import ShortcutsSection from "../components/Settings/ShortcutsSection";
+import DiagnosticsSection from "../components/Settings/DiagnosticsSection";
 
 /** 核心功能的插槽贡献（M1：工作台标识；连接状态在会话区）。插件宿主（M2）向同一注册表推送。 */
 export function registerCoreContributions(): void {

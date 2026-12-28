@@ -7,9 +7,7 @@ import { MemoryStorage } from "../../lib/settings/storage";
 import { SettingsProvider } from "../../lib/settings/provider";
 import {
   AppearanceSection,
-  DiagnosticsSection,
   GeneralSection,
-  ShortcutsSection,
 } from "./sections";
 import { getDataDir, getAppInfo } from "../../lib/ipc/system";
 
@@ -86,11 +84,4 @@ describe("settings sections", () => {
     view.unmount();
   });
 
-  it("shortcuts and diagnostics sections render coming-soon placeholders", () => {
-    for (const Section of [ShortcutsSection, DiagnosticsSection]) {
-      const { getByTestId, unmount } = renderSection(Section);
-      expect(getByTestId("settings-row-disabled")).toBeTruthy();
-      unmount();
-    }
-  });
 });

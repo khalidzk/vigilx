@@ -27,7 +27,7 @@ env:
 
 jobs:
   hygiene:
-    name: Hygiene · env / prd / no-skip / workflows / gitleaks
+    name: Hygiene · env / prd / no-skip / telemetry / workflows / gitleaks
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -106,6 +106,8 @@ jobs:
         run: node scripts/ci/check-pr-trace.mjs
       - name: 第三方产品名红线（可提交内容不得含竞品名）
         run: node scripts/ci/check-forbidden-terms.mjs
+      - name: 无遥测红线（依赖与源码不得含遥测 SDK / 上报端点）
+        run: node scripts/ci/check-no-telemetry.mjs
       - name: 工作流加固检查（permissions / SHA 钉死 / 插值）
         run: node scripts/ci/check-workflows.mjs
       - name: 空白符检查（PR 引入的 diff）

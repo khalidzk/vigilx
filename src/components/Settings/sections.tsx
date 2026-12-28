@@ -177,18 +177,6 @@ export const AppearanceSection: Component = () => {
   );
 };
 
-export const ShortcutsSection: Component = () => (
-  <div data-testid="settings-section-shortcuts">
-    <ComingSoonRow titleKey="settings.shortcuts.title" />
-  </div>
-);
-
-export const DiagnosticsSection: Component = () => (
-  <div data-testid="settings-section-diagnostics">
-    <ComingSoonRow titleKey="settings.diagnostics.title" />
-  </div>
-);
-
 export const AboutSection: Component = () => {
   const [info, setInfo] = createSignal<{ name: string; version: string; platform: string; profile: string } | null>(null);
   createEffect(

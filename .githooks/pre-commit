@@ -29,6 +29,7 @@ node scripts/ci/check-prd-sync.mjs
 node scripts/ci/check-no-skip.mjs
 node scripts/ci/check-workflows.mjs
 node scripts/ci/check-forbidden-terms.mjs
+node scripts/ci/check-no-telemetry.mjs
 node scripts/ci/check-version-sync.mjs
 node scripts/ci/check-i18n.mjs
 node scripts/ci/check-tokens.mjs

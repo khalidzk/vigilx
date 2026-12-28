@@ -95,6 +95,7 @@ fn jump_hops(request: &ConnectRequest) -> Result<Vec<JumpHop>, VigilxError> {
 pub async fn connect_ssh(
     app: AppHandle,
     sessions: State<'_, SshSessions>,
+    diagnostics: State<'_, std::sync::Arc<crate::diagnostics::Diagnostics>>,
     request: ConnectRequest,
 ) -> Result<ConnectResult, VigilxError> {
     let options = ConnectOptions {
@@ -107,17 +108,30 @@ pub async fn connect_ssh(
         proxy: proxy_config(&request)?,
     };
     let hops = jump_hops(&request)?;
-    let session = vigilx_core::ssh::session::SshSession::connect_via_jump(
+    let session = match vigilx_core::ssh::session::SshSession::connect_via_jump(
         hops,
         options,
         sessions.registry.known_hosts.clone(),
     )
-    .await?;
+    .await
+    {
+        Ok(session) => session,
+        Err(error) => {
+            let _ = diagnostics.log(
+                "WARN",
+                "session",
+                // PRD-SET-005：不记录主机名 / 地址，只落稳定错误码。
+                &format!("connect failed code={}", error.code()),
+            );
+            return Err(error);
+        }
+    };
     let session_id = sessions.registry.new_session_id();
     sessions
         .registry
         .insert_session(session_id.clone(), session)
         .await;
+    let _ = diagnostics.log("INFO", "session", &format!("open session={session_id}"));
     crate::audit::record(
         &app,
         &sessions.audit,
@@ -138,6 +152,7 @@ pub async fn connect_ssh(
 pub async fn exec_ssh(
     app: AppHandle,
     sessions: State<'_, SshSessions>,
+    diagnostics: State<'_, std::sync::Arc<crate::diagnostics::Diagnostics>>,
     session_id: String,
     command: String,
 ) -> Result<SshExecResult, VigilxError> {
@@ -166,6 +181,8 @@ pub async fn exec_ssh(
             })
         }
         Err(error) => {
+            // PRD-SET-005：不记录命令 / 终端内容；message 可能含命令原文，只落稳定 code。
+            let _ = diagnostics.log("ERROR", "exec", &format!("code={}", error.code()));
             crate::audit::record(
                 &app,
                 &sessions.audit,
@@ -313,10 +330,12 @@ pub async fn close_pty(
 pub async fn close_session(
     app: AppHandle,
     sessions: State<'_, SshSessions>,
+    diagnostics: State<'_, std::sync::Arc<crate::diagnostics::Diagnostics>>,
     session_id: String,
 ) -> Result<bool, VigilxError> {
     let removed = sessions.registry.remove_session(&session_id).await;
     if removed {
+        let _ = diagnostics.log("INFO", "session", &format!("close session={session_id}"));
         crate::audit::record(
             &app,
             &sessions.audit,

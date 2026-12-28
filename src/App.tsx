@@ -4,6 +4,7 @@ import { applyThemeToDocument, createThemeController } from "./lib/theme/theme";
 import { createSettingsService } from "./lib/settings/service";
 import { SqliteSettingsStorage } from "./lib/settings/storage";
 import { SettingsProvider } from "./lib/settings/provider";
+import { setDiagnosticsEnabled } from "./lib/ipc/diagnostics";
 import { registerCoreContributions } from "./app/register-core-contributions";
 import AppShell from "./components/AppShell/AppShell";
 
@@ -45,6 +46,13 @@ export default function App() {
     ({ scale }) => {
       document.documentElement.style.zoom = String(scale);
       window.dispatchEvent(new Event("resize"));
+    },
+  );
+  // 诊断日志开关随设置同步到后端（默认关闭；启动加载后即为最终态）。
+  createEffect(
+    () => ({ enabled: settings.settings().diagnostics.enabled }),
+    ({ enabled }) => {
+      void setDiagnosticsEnabled(enabled).catch(() => undefined);
     },
   );
 

@@ -1,16 +1,35 @@
 import { browser, $ } from "@wdio/globals";
 import type {} from "@wdio/tauri-service";
+import assert from "node:assert/strict";
+
+/** WDIO 的 `$()` 对不存在的选择器也返回对象，必须用 isExisting 判断存在性。 */
+async function exists(selector: string): Promise<boolean> {
+  return $(selector).isExisting();
+}
+
+async function openSettings(shortcut = false) {
+  await browser.url("/");
+  await browser.refresh();
+  await browser.waitUntil(() => exists('[data-testid="host-item-h1"]'));
+  if (shortcut) {
+    await browser.keys(["Control", ","]);
+  } else {
+    await $('[data-testid="rail-settings"]').click();
+  }
+  await browser.waitUntil(() => exists('[data-ui="settings-dialog"]'));
+}
+
 describe("settings dialog browser path", () => {
   it("opens from the rail and applies language, theme and scale immediately", async () => {
     await browser.url("/");
     await browser.refresh();
-    await browser.waitUntil(async () => Boolean(await $('[data-testid="host-item-h1"]')));
-
+    await browser.waitUntil(() => exists('[data-testid="host-item-h1"]'));
+    // 通用分组挂载时就会拉取数据目录，mock 必须先于打开设置
     const dataDir = await browser.tauri.mock("data_dir");
     await dataDir.mockResolvedValue("C:\\data\\vigilx-demo");
-
     await $('[data-testid="rail-settings"]').click();
-    await browser.waitUntil(async () => Boolean(await $('[data-ui="settings-dialog"]')));
+    await browser.waitUntil(() => exists('[data-ui="settings-dialog"]'));
+    await $('[data-testid="settings-nav-core.general"]').click();
     await browser.waitUntil(
       async () => (await $('[data-testid="settings-data-dir"]').getText()) === "C:\\data\\vigilx-demo",
     );
@@ -21,11 +40,8 @@ describe("settings dialog browser path", () => {
       async () => (await $('[data-testid="rail-settings"]').getAttribute("title")) === "Settings",
     );
 
-    // 切到外观分组（默认激活的是通用）
     await $('[data-testid="settings-nav-core.appearance"]').click();
-    await browser.waitUntil(async () => Boolean(await $('[data-testid="settings-theme-dark"]')));
-
-    // 主题立即落到 <html data-theme>
+    await browser.waitUntil(() => exists('[data-testid="settings-theme-dark"]'));
     await $('[data-testid="settings-theme-dark"]').click();
     await browser.waitUntil(
       async () => (await browser.execute(() => document.documentElement.dataset.theme)) === "dark",
@@ -41,8 +57,71 @@ describe("settings dialog browser path", () => {
     await browser.waitUntil(
       async () => (await browser.execute(() => document.documentElement.style.zoom)) === "1.2",
     );
+    await browser.waitUntil(() => exists('[data-testid="settings-saved"]'));
+  });
 
-    // 保存反馈徽标出现（无 rejected 键）
-    await browser.waitUntil(async () => Boolean(await $('[data-testid="settings-saved"]')));
+  it("opens from the global chord, records a shortcut and flags a conflicting chord", async () => {
+    await openSettings(true);
+    await $('[data-testid="settings-nav-core.shortcuts"]').click();
+    await browser.waitUntil(() => exists('[data-testid="shortcut-value-toggleFiles"]'));
+
+    // 录制：把「切换文件面板」改成 Ctrl+Shift+K
+    await $('[data-testid="shortcut-record-toggleFiles"]').click();
+    await browser.waitUntil(() => exists('[data-testid="shortcut-recording-toggleFiles"]'));
+    await browser.keys(["Control", "Shift", "k"]);
+    await browser.waitUntil(
+      async () => (await $('[data-testid="shortcut-value-toggleFiles"]').getText()) === "Ctrl+Shift+K",
+    );
+
+    // 录制期间全局分发暂停：同一组合键不会触发「切换文件」把视图切走
+    await browser.waitUntil(() => exists('[data-ui="settings-dialog"]'));
+
+    // 冲突：给「切换传输中心」录同一组合键 → 报冲突、退出录制、绑定不变
+    await $('[data-testid="shortcut-record-toggleTransfers"]').click();
+    await browser.waitUntil(() => exists('[data-testid="shortcut-recording-toggleTransfers"]'));
+    await browser.keys(["Control", "Shift", "k"]);
+    await browser.waitUntil(() => exists('[data-testid="shortcut-error"]'));
+    await browser.waitUntil(
+      async () => (await $('[data-testid="shortcut-value-toggleTransfers"]').getText()) === "Ctrl+Shift+T",
+    );
+
+    // 终端关键键不可占用：录 Ctrl+C 直接拒绝并退出录制
+    await $('[data-testid="shortcut-record-toggleFiles"]').click();
+    await browser.waitUntil(() => exists('[data-testid="shortcut-recording-toggleFiles"]'));
+    await browser.keys(["Control", "c"]);
+    await browser.waitUntil(
+      async () => (await $('[data-testid="shortcut-error"]').getText()).includes("终端关键键"),
+    );
+    await browser.waitUntil(
+      async () => (await $('[data-testid="shortcut-value-toggleFiles"]').getText()) === "Ctrl+Shift+K",
+    );
+  });
+
+  it("toggles the diagnostics log through ipc", async () => {
+    await browser.url("/");
+    await browser.refresh();
+    await browser.waitUntil(() => exists('[data-testid="host-item-h1"]'));
+    const logPath = "C:\\data\\vigilx-demo\\diagnostics\\vigilx.log";
+    const status = await browser.tauri.mock("diagnostics_status");
+    await status.mockResolvedValue({ enabled: false, path: logPath, sizeBytes: 0, rotated: false });
+    const setEnabled = await browser.tauri.mock("diagnostics_set_enabled");
+    await setEnabled.mockResolvedValue({ enabled: true, path: logPath, sizeBytes: 0, rotated: false });
+
+    await $('[data-testid="rail-settings"]').click();
+    await browser.waitUntil(() => exists('[data-ui="settings-dialog"]'));
+    await $('[data-testid="settings-nav-core.diagnostics"]').click();
+    await browser.waitUntil(async () => (await $('[data-testid="diagnostics-path"]').getText()) === logPath);
+
+    await $('[data-testid="diagnostics-enabled"]').click();
+    await browser.waitUntil(async () => (await $('[data-testid="diagnostics-enabled"]').isSelected()) === true);
+    await setEnabled.update();
+    // 断言确实把 true 推给了后端（App 设置 effect 同步 + 本次切换各一次，幂等）
+    assert.ok(
+      setEnabled.mock.calls.some(
+        (call: unknown[]) =>
+          typeof call[0] === "object" && call[0] !== null && (call[0] as { enabled?: unknown }).enabled === true,
+      ),
+      "diagnostics_set_enabled should receive true",
+    );
   });
 });

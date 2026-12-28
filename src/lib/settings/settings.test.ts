@@ -45,6 +45,17 @@ describe("settings", () => {
     }
   });
 
+  it("rejects shortcuts that collide with terminal or system reserved chords", () => {
+    const { settings, rejected } = parseSettings({
+      shortcuts: { toggleFiles: "Ctrl+C", toggleTransfers: "Alt+Tab", openSettings: "nope" },
+    });
+    expect(rejected).toEqual(
+      expect.arrayContaining(["shortcuts.toggleFiles", "shortcuts.toggleTransfers", "shortcuts.openSettings"]),
+    );
+    expect(settings.shortcuts.toggleFiles).toBe(DEFAULT_SETTINGS.shortcuts.toggleFiles);
+    expect(settings.shortcuts.openSettings).toBe(DEFAULT_SETTINGS.shortcuts.openSettings);
+  });
+
   it("rolls back the runtime signal when persistence fails", async () => {
     const service = createSettingsService({
       load: async () => null,

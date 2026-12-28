@@ -17,6 +17,8 @@ import CommandBar from "../Workbench/CommandBar";
 import MonitorPanel from "../Monitor/MonitorPanel";
 import TransferCenter from "../Transfers/TransferCenter";
 import SettingsDialog from "../Settings/SettingsDialog";
+import { useGlobalShortcuts } from "../../lib/shortcuts/use-global-shortcuts";
+import { useSettingsService } from "../../lib/settings/provider";
 
 const TerminalPane = lazy(() => import("../Terminal/TerminalPane"));
 
@@ -42,6 +44,15 @@ const AppShell: Component<AppShellProps> = (props) => {
   const [importing, setImporting] = createSignal(false);
   const [view, setView] = createSignal<"terminal" | "files" | "transfer">("terminal");
   const [settingsOpen, setSettingsOpen] = createSignal(false);
+  const settingsService = useSettingsService();
+  useGlobalShortcuts(
+    () => settingsService.settings().shortcuts,
+    {
+      openSettings: () => setSettingsOpen(true),
+      toggleFiles: () => setView((current) => (current === "files" ? "terminal" : "files")),
+      toggleTransfers: () => setView((current) => (current === "transfer" ? "terminal" : "transfer")),
+    },
+  );
   const [auditBroken, setAuditBroken] = createSignal(false);
 
   // 审计写入失败 → 状态栏告警（进程内一次性订阅）。
