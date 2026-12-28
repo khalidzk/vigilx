@@ -16,7 +16,7 @@ describe("memory probe (1 terminal session over real SSH)", () => {
     await $('[data-testid="host-secret"]').setValue("dev-only-placeholder");
     await $('button[type="submit"]').click();
     await browser.waitUntil(
-      async () => (await $('[data-testid="terminal-status"]').getText()).includes("已连接"),
+      async () => (await $('[data-testid="terminal-status"]').getAttribute("data-status")) === "connected",
       { timeout: 30000 },
     );
     await browser.waitUntil(

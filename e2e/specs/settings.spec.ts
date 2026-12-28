@@ -90,7 +90,7 @@ describe("settings dialog browser path", () => {
     await browser.waitUntil(() => exists('[data-testid="shortcut-recording-toggleFiles"]'));
     await browser.keys(["Control", "c"]);
     await browser.waitUntil(
-      async () => (await $('[data-testid="shortcut-error"]').getText()).includes("终端关键键"),
+      async () => (await $('[data-testid="shortcut-error"]').getAttribute("data-error-kind")) === "reserved-terminal",
     );
     await browser.waitUntil(
       async () => (await $('[data-testid="shortcut-value-toggleFiles"]').getText()) === "Ctrl+Shift+K",

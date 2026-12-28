@@ -27,6 +27,11 @@ const ShortcutsSection: Component = () => {
   const service = useSettingsService();
   const [recording, setRecording] = createSignal<ShortcutAction | null>(null);
   const [error, setError] = createSignal<string | null>(null);
+  const [errorKind, setErrorKind] = createSignal<string | null>(null);
+  const fail = (kind: string, message: string) => {
+    setErrorKind(kind);
+    setError(message);
+  };
   let activeCapture: ((event: KeyboardEvent) => void) | null = null;
 
   const detachCapture = () => {
@@ -52,6 +57,7 @@ const ShortcutsSection: Component = () => {
   const startRecording = (action: ShortcutAction) => {
     stopRecording();
     setError(null);
+    setErrorKind(null);
     beginRecording();
     const currentAction = action;
     const capture = (event: KeyboardEvent) => {
@@ -64,13 +70,14 @@ const ShortcutsSection: Component = () => {
       const accelerator = acceleratorFromEvent(event);
       if (!accelerator) return;
       if (!parseAccelerator(accelerator)) {
-        setError(t("settings.shortcuts.needModifier"));
+        fail("need-modifier", t("settings.shortcuts.needModifier"));
         stopRecording();
         return;
       }
       const reserved = reservedAcceleratorKind(accelerator);
       if (reserved) {
-        setError(
+        fail(
+          reserved === "terminal" ? "reserved-terminal" : "reserved-system",
           reserved === "terminal" ? t("settings.shortcuts.reservedTerminal") : t("settings.shortcuts.reservedSystem"),
         );
         stopRecording();
@@ -81,14 +88,17 @@ const ShortcutsSection: Component = () => {
         ([other, value]) => other !== currentAction && displayAccelerator(value) === accelerator,
       );
       if (owner) {
-        setError(t("settings.shortcuts.conflict", { action: t(ACTION_LABEL_KEYS[owner[0]]) }));
+        fail("conflict", t("settings.shortcuts.conflict", { action: t(ACTION_LABEL_KEYS[owner[0]]) }));
         stopRecording();
         return;
       }
       void service
         .update({ shortcuts: { ...current, [currentAction]: accelerator } })
-        .then(() => setError(null))
-        .catch(() => setError(t("settings.saveFailed")));
+        .then(() => {
+          setError(null);
+          setErrorKind(null);
+        })
+        .catch(() => fail("save-failed", t("settings.saveFailed")));
       stopRecording();
     };
     activeCapture = capture;
@@ -141,7 +151,7 @@ const ShortcutsSection: Component = () => {
         )}
       </For>
       <Show when={error()}>
-        <span class="settings-save-badge error" data-testid="shortcut-error">{error()}</span>
+        <span class="settings-save-badge error" data-testid="shortcut-error" data-error-kind={errorKind() ?? undefined}>{error()}</span>
       </Show>
       <p class="settings-row-hint">{t("settings.shortcuts.hintGlobal")}</p>
     </div>

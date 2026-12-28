@@ -115,13 +115,13 @@ describe("ShortcutsSection", () => {
     getByTestId("shortcut-record-toggleFiles").click();
     await vi.waitFor(() => expect(getByTestId("shortcut-recording-toggleFiles")).toBeTruthy());
     press("c", { ctrlKey: true });
-    await vi.waitFor(() => expect(getByTestId("shortcut-error").textContent).toContain("终端关键键"));
+    await vi.waitFor(() => expect(getByTestId("shortcut-error").getAttribute("data-error-kind")).toBe("reserved-terminal"));
     expect(service.settings().shortcuts.toggleFiles).toBe(DEFAULT_SHORTCUTS.toggleFiles);
 
     getByTestId("shortcut-record-toggleTransfers").click();
     await vi.waitFor(() => expect(getByTestId("shortcut-recording-toggleTransfers")).toBeTruthy());
     press("Tab", { altKey: true });
-    await vi.waitFor(() => expect(getByTestId("shortcut-error").textContent).toContain("系统"));
+    await vi.waitFor(() => expect(getByTestId("shortcut-error").getAttribute("data-error-kind")).toBe("reserved-system"));
     expect(service.settings().shortcuts.toggleTransfers).toBe(DEFAULT_SHORTCUTS.toggleTransfers);
     unmount();
   });

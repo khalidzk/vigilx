@@ -49,8 +49,8 @@ describe("monitor panel", () => {
     await browser.waitUntil(() => exists('[data-testid="monitor-port-row"]'));
     await browser.waitUntil(() => exists('[data-testid="monitor-failed-service"]'));
 
-    // 历史范围切换
-    await $('[data-testid="monitor-range"]').selectByVisibleText("5 分钟");
+    // 历史范围切换：按 value 选择，不依赖界面语言（LESSONS §12）。
+    await $('[data-testid="monitor-range"]').selectByAttribute("value", "5m");
     await browser.waitUntil(() => exists('[data-testid="monitor-history-count"]'));
 
     // 刷新间隔改为 1500ms 并立即生效（schema 校验通过）
