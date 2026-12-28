@@ -29,4 +29,31 @@ describe("settings", () => {
     expect(second.settings().locale).toBe("en-US");
     expect(second.settings().theme.terminalTheme).toBe("x");
   });
+
+  it("accepts an explicitly provided default terminal theme", () => {
+    const { settings, rejected } = parseSettings({
+      theme: { mode: "light", terminalTheme: DEFAULT_SETTINGS.theme.terminalTheme },
+    });
+    expect(rejected).toEqual([]);
+    expect(settings.theme.terminalTheme).toBe(DEFAULT_SETTINGS.theme.terminalTheme);
+  });
+
+  it("rejects empty and non-string terminal themes", () => {
+    for (const bad of ["", 42]) {
+      const { rejected } = parseSettings({ theme: { mode: "light", terminalTheme: bad } });
+      expect(rejected).toContain("theme.terminalTheme");
+    }
+  });
+
+  it("rolls back the runtime signal when persistence fails", async () => {
+    const service = createSettingsService({
+      load: async () => null,
+      save: async () => {
+        throw new Error("disk full");
+      },
+    });
+    await service.load();
+    await expect(service.update({ locale: "en-US" })).rejects.toThrow("disk full");
+    expect(service.settings().locale).toBe("auto");
+  });
 });

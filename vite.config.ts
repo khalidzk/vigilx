@@ -12,6 +12,10 @@ export default defineConfig({
               find: /^.*\/ipc\/hosts-db$/,
               replacement: path.resolve("e2e/mocks/hosts-db.ts"),
             },
+            {
+              find: /^.*\/ipc\/settings-db$/,
+              replacement: path.resolve("e2e/mocks/settings-db.ts"),
+            },
           ]
         : [],
   },

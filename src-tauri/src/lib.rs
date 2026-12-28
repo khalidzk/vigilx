@@ -55,6 +55,7 @@ pub fn run() {
     if let Err(error) = builder
         .invoke_handler(tauri::generate_handler![
             commands::system::app_info,
+            commands::system::data_dir,
             commands::monitor::get_monitor_snapshot,
             commands::collect::collect_monitor,
             commands::update::check_for_updates,

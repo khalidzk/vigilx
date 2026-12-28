@@ -32,14 +32,29 @@ CREATE INDEX IF NOT EXISTS idx_hosts_group_id ON hosts(group_id);
 CREATE INDEX IF NOT EXISTS idx_groups_parent_id ON groups(parent_id);
 ";
 
+const MIGRATION_V2_SETTINGS: &str = "
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+";
+
 /// 数据库连接串（tauri-plugin-sql 相对 app config dir）。
 pub const DATABASE_URL: &str = "sqlite:vigilx.db";
 
 pub fn migrations() -> Vec<Migration> {
-    vec![Migration {
-        version: 1,
-        description: "init_hosts_and_groups",
-        sql: MIGRATION_V1_HOSTS,
-        kind: MigrationKind::Up,
-    }]
+    vec![
+        Migration {
+            version: 1,
+            description: "init_hosts_and_groups",
+            sql: MIGRATION_V1_HOSTS,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 2,
+            description: "init_settings",
+            sql: MIGRATION_V2_SETTINGS,
+            kind: MigrationKind::Up,
+        },
+    ]
 }

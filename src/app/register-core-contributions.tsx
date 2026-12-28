@@ -1,5 +1,12 @@
 import { useI18n } from "../lib/i18n";
-import { registerStatusBarItem } from "../lib/extensions/slots";
+import { registerStatusBarItem, registerSettingsSection } from "../lib/extensions/slots";
+import {
+  AppearanceSection,
+  DiagnosticsSection,
+  GeneralSection,
+  ShortcutsSection,
+  AboutSection,
+} from "../components/Settings/sections";
 
 /** 核心功能的插槽贡献（M1：工作台标识；连接状态在会话区）。插件宿主（M2）向同一注册表推送。 */
 export function registerCoreContributions(): void {
@@ -11,4 +18,9 @@ export function registerCoreContributions(): void {
       return <span>{t("status.workbench")}</span>;
     },
   });
+  registerSettingsSection({ id: "core.general", titleKey: "settings.section.general", component: GeneralSection, order: 1 });
+  registerSettingsSection({ id: "core.appearance", titleKey: "settings.section.appearance", component: AppearanceSection, order: 2 });
+  registerSettingsSection({ id: "core.shortcuts", titleKey: "settings.section.shortcuts", component: ShortcutsSection, order: 3 });
+  registerSettingsSection({ id: "core.diagnostics", titleKey: "settings.section.diagnostics", component: DiagnosticsSection, order: 4 });
+  registerSettingsSection({ id: "core.about", titleKey: "settings.section.about", component: AboutSection, order: 5 });
 }

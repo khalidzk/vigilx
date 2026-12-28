@@ -49,7 +49,7 @@ export function parseSettings(input: unknown): { settings: Settings; rejected: s
   const mode = THEME_MODES.has(theme.mode as string) ? (theme.mode as ThemeMode) : DEFAULT_SETTINGS.theme.mode;
   if (theme.mode !== undefined && !THEME_MODES.has(theme.mode as string)) rejected.push("theme.mode");
   const terminalTheme = typeof theme.terminalTheme === "string" && theme.terminalTheme.trim() !== "" ? theme.terminalTheme : DEFAULT_SETTINGS.theme.terminalTheme;
-  if (theme.terminalTheme !== undefined && terminalTheme === DEFAULT_SETTINGS.theme.terminalTheme) rejected.push("theme.terminalTheme");
+  if (theme.terminalTheme !== undefined && (typeof theme.terminalTheme !== "string" || theme.terminalTheme.trim() === "")) rejected.push("theme.terminalTheme");
 
   const appearance = isRecord(source.appearance) ? source.appearance : {};
   const fontScale = numberIn(appearance.fontScale, DEFAULT_SETTINGS.appearance.fontScale, 0.85, 1.3);
