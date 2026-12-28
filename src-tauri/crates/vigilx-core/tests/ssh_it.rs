@@ -1110,7 +1110,7 @@ async fn sftp_upload_restarts_a_readonly_part_when_setstat_is_unsupported() {
 async fn sftp_transfer_preserves_file_permissions() {
     use std::os::unix::fs::PermissionsExt;
 
-    let (fx, mut session, sftp, sftp_dir) = sftp_fixture().await;
+    let (_fx, mut session, sftp, sftp_dir) = sftp_fixture().await;
     let remote_source = sftp_dir.path().join("permission-download.bin");
     std::fs::write(&remote_source, b"download permissions").expect("写远端源");
     std::fs::set_permissions(&remote_source, std::fs::Permissions::from_mode(0o640))
