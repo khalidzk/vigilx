@@ -67,4 +67,19 @@ describe("settings", () => {
     await expect(service.update({ locale: "en-US" })).rejects.toThrow("disk full");
     expect(service.settings().locale).toBe("auto");
   });
+
+  it("persists reconnect and workbench visibility settings with bounded values", async () => {
+    const storage = new MemoryStorage();
+    const service = createSettingsService(storage);
+    await service.update({
+      connection: { autoReconnect: false, reconnectDelayMs: 5000, maxReconnectAttempts: 2 },
+      workbench: { hostPanelHidden: true, monitorPanelHidden: true },
+    });
+    const restored = createSettingsService(storage);
+    await restored.load();
+    expect(restored.settings().connection).toEqual({ autoReconnect: false, reconnectDelayMs: 5000, maxReconnectAttempts: 2 });
+    expect(restored.settings().workbench).toEqual({ hostPanelHidden: true, monitorPanelHidden: true });
+    const parsed = parseSettings({ connection: { reconnectDelayMs: 1, maxReconnectAttempts: 99 }, workbench: { hostPanelHidden: "yes" } });
+    expect(parsed.rejected).toEqual(["connection.reconnectDelayMs", "connection.maxReconnectAttempts", "workbench.hostPanelHidden"]);
+  });
 });

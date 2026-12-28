@@ -20,6 +20,7 @@ pub struct Client {
     pub port: u16,
     pub known_hosts: Arc<Mutex<KnownHosts>>,
     pub verdict: Arc<Mutex<Option<HostKeyVerdict>>>,
+    pub host_key: Arc<Mutex<Option<String>>>,
 }
 
 impl client::Handler for Client {
@@ -35,16 +36,21 @@ impl client::Handler for Client {
                 russh::keys::PublicKey::new(cert.public_key().clone(), cert.comment().to_string())
             }
         };
-        let key_base64 = key.to_openssh().unwrap_or_default();
+        let key_base64 = key.to_openssh().map_err(|_| russh::Error::Disconnect)?;
         let mut hosts = self.known_hosts.lock().await;
         match hosts.verify_or_trust(&self.host, self.port, &key_base64) {
             Ok(()) => {
+                *self.host_key.lock().await = Some(key_base64);
                 *self.verdict.lock().await = Some(HostKeyVerdict::Trusted);
                 Ok(true)
             }
             Err(VigilxError::Coded { code, message }) if code == CODE_SSH_HOST_KEY_CHANGED => {
                 *self.verdict.lock().await = Some(HostKeyVerdict::Changed {
-                    expected: message,
+                    expected: message
+                        .strip_prefix("expected ")
+                        .and_then(|value| value.split(", got ").next())
+                        .unwrap_or(&message)
+                        .to_string(),
                     actual: key_base64,
                 });
                 Ok(false)

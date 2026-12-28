@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import type { Component } from "solid-js";
 import { useI18n, type MessageKey } from "../../lib/i18n";
 import {
@@ -45,6 +45,30 @@ const HostFormDialog: Component<HostFormDialogProps> = (props) => {
   const [proxyPort, setProxyPort] = createSignal(props.editing?.proxyPort ?? 1080);
   const [errors, setErrors] = createSignal<HostFieldErrors>({});
   const [saveError, setSaveError] = createSignal<string | null>(null);
+  let dialogRef: HTMLFormElement | undefined;
+  let restoreFocus: HTMLElement | null = null;
+  createEffect(
+    () => 1,
+    () => {
+      restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      queueMicrotask(() => dialogRef?.querySelector<HTMLInputElement>('input')?.focus());
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === "Escape") props.onClose();
+        if (event.key !== "Tab" || !dialogRef) return;
+        const focusable = Array.from(dialogRef.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])'));
+        const first = focusable[0];
+        const last = focusable.at(-1);
+        if (!first || !last) return;
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      };
+      document.addEventListener("keydown", onKey);
+      return () => {
+        document.removeEventListener("keydown", onKey);
+        if (restoreFocus?.isConnected) restoreFocus.focus();
+      };
+    },
+  );
 
   const errorText = (key?: string) => (key ? t(key as MessageKey) : "");
 
@@ -83,7 +107,7 @@ const HostFormDialog: Component<HostFormDialogProps> = (props) => {
 
   return (
     <div class="dialog-backdrop" data-testid="host-form-dialog">
-      <form class="dialog host-dialog" onSubmit={submit} role="dialog" aria-modal="true">
+      <form class="dialog host-dialog" onSubmit={submit} role="dialog" aria-modal="true" ref={dialogRef}>
         <header class="dialog-head">
           <h3>{props.editing ? t("hosts.form.title.edit") : t("hosts.form.title.create")}</h3>
           <button aria-label={t("common.close")} class="icon-btn" type="button" onClick={() => props.onClose()}>

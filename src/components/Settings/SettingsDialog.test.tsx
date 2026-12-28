@@ -67,4 +67,18 @@ describe("SettingsDialog", () => {
     expect(third.container.querySelector('[data-ui="settings-dialog"]')).toBeNull();
     await third.unmount();
   });
+
+  it("traps Tab and Shift+Tab inside the modal", async () => {
+    const view = renderDialog();
+    const buttons = Array.from(view.container.querySelectorAll<HTMLButtonElement>("button"));
+    const first = buttons[0];
+    const last = buttons.at(-1)!;
+    last.focus();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    expect(document.activeElement).toBe(first);
+    first.focus();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true }));
+    expect(document.activeElement).toBe(last);
+    await view.unmount();
+  });
 });

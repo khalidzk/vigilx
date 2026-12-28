@@ -34,6 +34,15 @@ export interface Settings {
     /** 分组批量限流：同一时刻最多 N 个会话并发采集。 */
     maxConcurrentSessions: number;
   };
+  connection: {
+    autoReconnect: boolean;
+    reconnectDelayMs: number;
+    maxReconnectAttempts: number;
+  };
+  workbench: {
+    hostPanelHidden: boolean;
+    monitorPanelHidden: boolean;
+  };
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -50,6 +59,8 @@ export const DEFAULT_SETTINGS: Settings = {
     systemIntervalMs: 1000,
     maxConcurrentSessions: 3,
   },
+  connection: { autoReconnect: true, reconnectDelayMs: 2000, maxReconnectAttempts: 3 },
+  workbench: { hostPanelHidden: false, monitorPanelHidden: false },
 };
 
 const LOCALES = new Set(["auto", "zh-CN", "en-US"]);
@@ -120,6 +131,22 @@ export function parseSettings(input: unknown): { settings: Settings; rejected: s
     rejected.push("monitor.maxConcurrentSessions");
   }
 
+  const connection = isRecord(source.connection) ? source.connection : {};
+  const autoReconnect = typeof connection.autoReconnect === "boolean"
+    ? connection.autoReconnect
+    : DEFAULT_SETTINGS.connection.autoReconnect;
+  if (connection.autoReconnect !== undefined && typeof connection.autoReconnect !== "boolean") rejected.push("connection.autoReconnect");
+  const reconnectDelayMs = Math.round(numberIn(connection.reconnectDelayMs, DEFAULT_SETTINGS.connection.reconnectDelayMs, 500, 60000));
+  if (connection.reconnectDelayMs !== undefined && reconnectDelayMs !== connection.reconnectDelayMs) rejected.push("connection.reconnectDelayMs");
+  const maxReconnectAttempts = Math.round(numberIn(connection.maxReconnectAttempts, DEFAULT_SETTINGS.connection.maxReconnectAttempts, 0, 10));
+  if (connection.maxReconnectAttempts !== undefined && maxReconnectAttempts !== connection.maxReconnectAttempts) rejected.push("connection.maxReconnectAttempts");
+
+  const workbench = isRecord(source.workbench) ? source.workbench : {};
+  const hostPanelHidden = typeof workbench.hostPanelHidden === "boolean" ? workbench.hostPanelHidden : false;
+  const monitorPanelHidden = typeof workbench.monitorPanelHidden === "boolean" ? workbench.monitorPanelHidden : false;
+  if (workbench.hostPanelHidden !== undefined && typeof workbench.hostPanelHidden !== "boolean") rejected.push("workbench.hostPanelHidden");
+  if (workbench.monitorPanelHidden !== undefined && typeof workbench.monitorPanelHidden !== "boolean") rejected.push("workbench.monitorPanelHidden");
+
   return {
     settings: {
       locale,
@@ -129,6 +156,8 @@ export function parseSettings(input: unknown): { settings: Settings; rejected: s
       shortcuts,
       diagnostics: { enabled: diagnosticsEnabled },
       monitor: { intervalMs, processIntervalMs, diskIntervalMs, systemIntervalMs, maxConcurrentSessions },
+      connection: { autoReconnect, reconnectDelayMs, maxReconnectAttempts },
+      workbench: { hostPanelHidden, monitorPanelHidden },
     },
     rejected,
   };

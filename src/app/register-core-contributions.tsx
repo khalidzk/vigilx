@@ -4,6 +4,8 @@ import {
   AppearanceSection,
   GeneralSection,
   AboutSection,
+  ConnectionSection,
+  WorkbenchSection,
 } from "../components/Settings/sections";
 import ShortcutsSection from "../components/Settings/ShortcutsSection";
 import DiagnosticsSection from "../components/Settings/DiagnosticsSection";
@@ -21,6 +23,8 @@ export function registerCoreContributions(): void {
   registerSettingsSection({ id: "core.general", titleKey: "settings.section.general", component: GeneralSection, order: 1 });
   registerSettingsSection({ id: "core.appearance", titleKey: "settings.section.appearance", component: AppearanceSection, order: 2 });
   registerSettingsSection({ id: "core.shortcuts", titleKey: "settings.section.shortcuts", component: ShortcutsSection, order: 3 });
-  registerSettingsSection({ id: "core.diagnostics", titleKey: "settings.section.diagnostics", component: DiagnosticsSection, order: 4 });
-  registerSettingsSection({ id: "core.about", titleKey: "settings.section.about", component: AboutSection, order: 5 });
+  registerSettingsSection({ id: "core.connection", titleKey: "settings.section.connection", component: ConnectionSection, order: 4 });
+  registerSettingsSection({ id: "core.workbench", titleKey: "settings.section.workbench", component: WorkbenchSection, order: 5 });
+  registerSettingsSection({ id: "core.diagnostics", titleKey: "settings.section.diagnostics", component: DiagnosticsSection, order: 6 });
+  registerSettingsSection({ id: "core.about", titleKey: "settings.section.about", component: AboutSection, order: 7 });
 }

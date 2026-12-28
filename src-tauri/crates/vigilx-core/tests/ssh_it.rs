@@ -555,7 +555,7 @@ async fn host_key_change_is_rejected() {
     {
         let mut hosts = fx.known_hosts.lock().await;
         hosts
-            .replace("127.0.0.1", fx.port, "TAMPERED")
+            .replace("127.0.0.1", fx.port, "ssh-ed25519 TAMPERED")
             .expect("写入篡改后的 known_hosts");
     }
     let error = SshSession::connect(
@@ -568,6 +568,22 @@ async fn host_key_change_is_rejected() {
         matches!(&error, VigilxError::Coded { code, .. } if *code == CODE_SSH_HOST_KEY_CHANGED),
         "unexpected error: {error}"
     );
+    let presented = match &error {
+        VigilxError::Coded { message, .. } => message
+            .split("server presented ")
+            .nth(1)
+            .expect("presented key")
+            .to_string(),
+        _ => unreachable!(),
+    };
+    let mut accepted = SshSession::connect_with_acceptance(
+        options(fx.port, AuthMethod::Password(TEST_PASSWORD.into())),
+        fx.known_hosts.clone(),
+        Some(presented),
+    )
+    .await
+    .expect("明确接受新指纹后必须连接");
+    accepted.disconnect().await;
 }
 
 /// PRD-M0-003 / 007 的回显基线（SSH/PTY 段）：回环进程内服务端，写 1 个标记 → 收到回显的往返耗时。

@@ -98,6 +98,24 @@ pub async fn connect_ssh(
     diagnostics: State<'_, std::sync::Arc<crate::diagnostics::Diagnostics>>,
     request: ConnectRequest,
 ) -> Result<ConnectResult, VigilxError> {
+    let accepted_host_key = if let Some(key) = request.accepted_host_key.as_deref() {
+        if key.trim().is_empty() {
+            return Err(VigilxError::coded(
+                vigilx_core::error::CODE_SSH_HOST_KEY_CHANGED,
+                "accepted host key is empty",
+            ));
+        }
+        crate::audit::record(
+            &app,
+            &sessions.audit,
+            "host_key_accepted",
+            &format!("{}:{}", request.host, request.port),
+            serde_json::json!({ "hostKey": key.trim(), "confirmed": true }),
+        );
+        Some(key.trim().to_string())
+    } else {
+        None
+    };
     let options = ConnectOptions {
         host: request.host.clone(),
         port: request.port,
@@ -108,10 +126,11 @@ pub async fn connect_ssh(
         proxy: proxy_config(&request)?,
     };
     let hops = jump_hops(&request)?;
-    let session = match vigilx_core::ssh::session::SshSession::connect_via_jump(
+    let session = match vigilx_core::ssh::session::SshSession::connect_via_jump_with_acceptance(
         hops,
         options,
         sessions.registry.known_hosts.clone(),
+        accepted_host_key,
     )
     .await
     {
@@ -126,6 +145,7 @@ pub async fn connect_ssh(
             return Err(error);
         }
     };
+    let host_key = session.host_key.clone();
     let session_id = sessions.registry.new_session_id();
     sessions
         .registry
@@ -144,6 +164,7 @@ pub async fn connect_ssh(
         host: request.host,
         port: request.port,
         user: request.user,
+        host_key,
     })
 }
 

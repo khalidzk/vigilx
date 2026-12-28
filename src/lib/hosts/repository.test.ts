@@ -114,6 +114,13 @@ describe("hosts repository", () => {
       proxyAddress: null,
       proxyPort: null,
       jumpHosts: [],
+      acceptedHostKey: null,
     });
+  });
+
+  it("does not accept a changed host key implicitly", async () => {
+    const credentials = { set: vi.fn(), get: vi.fn(async () => null), delete: vi.fn() };
+    const request = await resolveConnectRequest(host({ credentialRef: null }), credentials);
+    expect(request.acceptedHostKey).toBeNull();
   });
 });

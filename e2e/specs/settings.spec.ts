@@ -97,6 +97,18 @@ describe("settings dialog browser path", () => {
     );
   });
 
+  it("persists connection and workbench settings", async () => {
+    await openSettings();
+    await $('[data-testid="settings-nav-core.connection"]').click();
+    await browser.waitUntil(() => exists('[data-testid="settings-auto-reconnect"]'));
+    await $('[data-testid="settings-auto-reconnect"]').click();
+    await browser.waitUntil(async () => !(await $('[data-testid="settings-auto-reconnect"]').isSelected()));
+    await $('[data-testid="settings-nav-core.workbench"]').click();
+    await browser.waitUntil(() => exists('[data-testid="settings-host-panel"]'));
+    await $('[data-testid="settings-host-panel"]').click();
+    await browser.waitUntil(() => exists(".app-shell.host-panel-hidden"));
+  });
+
   it("toggles the diagnostics log through ipc", async () => {
     await browser.url("/");
     await browser.refresh();

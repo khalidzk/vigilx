@@ -1,4 +1,4 @@
-import { render } from "@solidjs/testing-library";
+import { fireEvent, render } from "@solidjs/testing-library";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createI18n, I18nProvider } from "../../lib/i18n";
 import { createSettingsService } from "../../lib/settings/service";
@@ -23,7 +23,7 @@ vi.mock("../../lib/terminal/backend", async () => {
       closeSession: vi.fn(),
       onPtyOutput: vi.fn().mockResolvedValue(() => undefined),
       onPtyClosed: vi.fn().mockResolvedValue(() => undefined),
-      recordDangerousCommand: vi.fn(),
+      recordDangerousCommand: vi.fn().mockResolvedValue(undefined),
     })),
   };
 });
@@ -45,6 +45,8 @@ function renderHost(sessionId?: string) {
 describe("MultipaneHost", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.confirm = vi.fn().mockReturnValue(true);
+    window.alert = vi.fn();
   });
 
   it("splits a pane and closes it after confirmation", async () => {
@@ -71,6 +73,34 @@ describe("MultipaneHost", () => {
     await vi.waitFor(() => expect(getByTestId("close-confirm-yes")).toBeTruthy());
     getByTestId("close-confirm-yes").click();
     await vi.waitFor(() => expect(container.querySelectorAll('[data-testid^="pane-leaf-"]').length).toBe(1));
+    unmount();
+  });
+
+  it("denies dangerous commands when more than one broadcast target is selected", async () => {
+    const { getByTestId, container, unmount } = renderHost("s-1");
+    getByTestId("split-row").click();
+    await vi.waitFor(() => expect(container.querySelectorAll('[data-testid^="pane-leaf-"]').length).toBe(2));
+    getByTestId("broadcast-enabled").click();
+    await vi.waitFor(() => expect(getByTestId("broadcast-target-pane-1")).toBeTruthy());
+    for (const id of ["pane-1", "pane-2"]) {
+      const target = getByTestId(`broadcast-target-${id}`) as HTMLInputElement;
+      fireEvent.click(target);
+      await vi.waitFor(() => expect(target.checked).toBe(true));
+    }
+    await vi.waitFor(() => expect(container.querySelectorAll('.multipane-target input:checked').length).toBe(2));
+    const alert = vi.fn();
+    window.alert = alert;
+    const routed: Array<{ paneId: string; command: string }> = [];
+    const marker = "rm -rf / #f5-test";
+    const handler = vi.fn((event: Event) => {
+      const detail = (event as CustomEvent<{ paneId: string; command: string }>).detail;
+      if (detail.command === marker) routed.push(detail);
+    });
+    window.addEventListener("vigilx:pane-input", handler);
+    window.dispatchEvent(new CustomEvent("vigilx:command", { detail: marker }));
+    expect(alert).toHaveBeenCalled();
+    expect(routed).toEqual([]);
+    window.removeEventListener("vigilx:pane-input", handler);
     unmount();
   });
 });

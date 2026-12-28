@@ -35,6 +35,25 @@ describe("isDangerousCommand", () => {
     expect(isDangerousCommand("echo hi; shutdown now")).toBe(true);
   });
 
+  it("flags firewall resets and database table drops", () => {
+    expect(isDangerousCommand("iptables -F")).toBe(true);
+    expect(isDangerousCommand("sudo nft flush ruleset")).toBe(true);
+    expect(isDangerousCommand("ufw reset")).toBe(true);
+    expect(isDangerousCommand("firewall-cmd --permanent --remove-service=ssh")).toBe(true);
+    expect(isDangerousCommand("firewall-cmd --remove-port=22/tcp")).toBe(true);
+    expect(isDangerousCommand("firewall-cmd --panic-on")).toBe(true);
+    expect(isDangerousCommand("psql -c 'DROP TABLE users;'")).toBe(true);
+    expect(isDangerousCommand("mysql -e 'DROP DATABASE app;'")).toBe(true);
+    expect(isDangerousCommand("sqlite3 app.db 'drop table users;'")).toBe(true);
+  });
+
+  it("does not flag read-only firewall or database inspection", () => {
+    expect(isDangerousCommand("iptables -L")).toBe(false);
+    expect(isDangerousCommand("ufw status")).toBe(false);
+    expect(isDangerousCommand("psql -c 'SELECT * FROM users;'")).toBe(false);
+    expect(isDangerousCommand("sqlite3 app.db '.tables'")).toBe(false);
+  });
+
   it("does not flag ordinary commands with similar substrings", () => {
     expect(isDangerousCommand("rm -f /tmp/single-file.log")).toBe(false);
     expect(isDangerousCommand("echo rm -rf / is dangerous")).toBe(false);

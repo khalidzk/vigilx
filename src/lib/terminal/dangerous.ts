@@ -215,6 +215,17 @@ function isDangerousSegment(segment: string): boolean {
   if (name === "systemctl") {
     return /\b(stop|disable|mask)\b/.test(args) && /\bssh(d)?(\.service)?\b/.test(args);
   }
+  if (name === "iptables") {
+    return /\s-F(\s|$)/.test(` ${args} `) || /\bflush\b/.test(args) || /\bdelete\b/.test(args);
+  }
+  if (name === "nft") return /\b(flush|delete)\b/.test(args);
+  if (name === "ufw") return /\b(reset|disable)\b/.test(args);
+  if (name === "firewall-cmd") {
+    return /--remove-(service|port|rich-rule)|--panic-on|--set-default-zone=drop/.test(args);
+  }
+  if (name === "psql" || name === "mysql" || name === "sqlite3") {
+    return /\b(drop\s+table|drop\s+database)\b/i.test(args);
+  }
   return false;
 }
 

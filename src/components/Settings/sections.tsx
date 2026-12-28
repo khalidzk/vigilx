@@ -177,6 +177,69 @@ export const AppearanceSection: Component = () => {
   );
 };
 
+export const ConnectionSection: Component = () => {
+  const service = useSettingsService();
+  const { t } = useI18n();
+  const { update, rejected, savedTick, saveFailed } = useSaveFeedback();
+  const connection = () => service.settings().connection;
+  return (
+    <div data-testid="settings-section-connection">
+      <SettingsRow titleKey="settings.connection.auto" hintKey="settings.connection.autoHint">
+        <input
+          type="checkbox"
+          data-testid="settings-auto-reconnect"
+          checked={connection().autoReconnect}
+          aria-label={t("settings.connection.auto")}
+          onChange={(event) => void update({ connection: { ...connection(), autoReconnect: event.currentTarget.checked } })}
+        />
+      </SettingsRow>
+      <SettingsRow titleKey="settings.connection.delay">
+        <input
+          type="number"
+          min="500"
+          max="60000"
+          step="500"
+          data-testid="settings-reconnect-delay"
+          value={connection().reconnectDelayMs}
+          aria-label={t("settings.connection.delay")}
+          onChange={(event) => void update({ connection: { ...connection(), reconnectDelayMs: Number(event.currentTarget.value) } })}
+        />
+      </SettingsRow>
+      <SettingsRow titleKey="settings.connection.attempts">
+        <input
+          type="number"
+          min="0"
+          max="10"
+          step="1"
+          data-testid="settings-reconnect-attempts"
+          value={connection().maxReconnectAttempts}
+          aria-label={t("settings.connection.attempts")}
+          onChange={(event) => void update({ connection: { ...connection(), maxReconnectAttempts: Number(event.currentTarget.value) } })}
+        />
+      </SettingsRow>
+      <SaveBadge rejected={rejected()} savedTick={savedTick()} saveFailed={saveFailed()} />
+    </div>
+  );
+};
+
+export const WorkbenchSection: Component = () => {
+  const service = useSettingsService();
+  const { t } = useI18n();
+  const { update, rejected, savedTick, saveFailed } = useSaveFeedback();
+  const workbench = () => service.settings().workbench;
+  return (
+    <div data-testid="settings-section-workbench">
+      <SettingsRow titleKey="settings.workbench.host">
+        <input type="checkbox" data-testid="settings-host-panel" checked={!workbench().hostPanelHidden} aria-label={t("settings.workbench.host")} onChange={(event) => void update({ workbench: { ...workbench(), hostPanelHidden: !event.currentTarget.checked } })} />
+      </SettingsRow>
+      <SettingsRow titleKey="settings.workbench.monitor">
+        <input type="checkbox" data-testid="settings-monitor-panel" checked={!workbench().monitorPanelHidden} aria-label={t("settings.workbench.monitor")} onChange={(event) => void update({ workbench: { ...workbench(), monitorPanelHidden: !event.currentTarget.checked } })} />
+      </SettingsRow>
+      <SaveBadge rejected={rejected()} savedTick={savedTick()} saveFailed={saveFailed()} />
+    </div>
+  );
+};
+
 export const AboutSection: Component = () => {
   const [info, setInfo] = createSignal<{ name: string; version: string; platform: string; profile: string } | null>(null);
   createEffect(

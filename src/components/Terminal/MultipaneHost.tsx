@@ -19,6 +19,7 @@ import { isDangerousCommand } from "../../lib/terminal/dangerous";
 export interface MultipaneHostProps {
   sessionId?: string;
   backend?: TerminalBackend;
+  onClosed?: () => void;
 }
 
 /** 多会话分屏容器（PRD-TERM-002）：两级结构 + 嵌套分屏（≤6）+ 独立关闭。 */
@@ -30,6 +31,21 @@ const MultipaneHost: Component<MultipaneHostProps> = (props) => {
   const [activePaneId, setActivePaneId] = createSignal(firstPane.id);
   const [paneIndex, setPaneIndex] = createSignal(1);
   const [confirmClose, setConfirmClose] = createSignal<string | null>(null);
+  createEffect(
+    () => props.backend,
+    (backend) => {
+      let unlisten: (() => void) | undefined;
+      let disposed = false;
+      void (backend ?? createSshTerminalBackend()).onPtyClosed(() => props.onClosed?.()).then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      });
+      return () => {
+        disposed = true;
+        unlisten?.();
+      };
+    },
+  );
 
   // 广播目标：默认仅激活窗格；显式勾选后同步到所有勾选窗格（默认关闭广播）。
   const [broadcastEnabled, setBroadcastEnabled] = createSignal(false);
@@ -42,23 +58,26 @@ const MultipaneHost: Component<MultipaneHostProps> = (props) => {
   const routeInput = (event: Event) => {
     const command = (event as CustomEvent<string>).detail;
     if (typeof command !== "string") return;
-    // 危险命令每次广播只确认/审计一次，不由每个窗格重复确认。
-    if (isDangerousCommand(command)) {
+    const targets = activeTargets();
+    if (targets.length > 1 && isDangerousCommand(command)) {
+      window.alert(t("terminal.dangerousBroadcastDenied"));
+      return;
+    }
+    if (targets.length === 1 && isDangerousCommand(command)) {
       if (!window.confirm(t("terminal.dangerousConfirm", { command }))) return;
       const backend = props.backend ?? createSshTerminalBackend();
       void backend.recordDangerousCommand(props.sessionId ?? "", command).catch(() => undefined);
     }
-    const targets = activeTargets();
     for (const paneId of targets) {
       window.dispatchEvent(new CustomEvent("vigilx:pane-input", { detail: { paneId, command } }));
     }
   };
 
   createEffect(
-    () => 1,
+    () => ({ enabled: broadcastEnabled(), targets: broadcastTargets(), active: activePaneId(), layout: layout() }),
     () => {
       window.addEventListener("vigilx:command", routeInput);
-      onCleanup(() => window.removeEventListener("vigilx:command", routeInput));
+      return () => window.removeEventListener("vigilx:command", routeInput);
     },
   );
 
