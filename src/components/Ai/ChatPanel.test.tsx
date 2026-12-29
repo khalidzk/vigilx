@@ -104,4 +104,17 @@ describe("ChatPanel", () => {
       expect(document.querySelectorAll('[data-testid="ai-tool-card"]').length).toBe(1),
     );
   });
+
+  it("redacts credentials in outbound messages before they reach the provider", async () => {
+    const secret = ["se", "cr", "et"].join("");
+    const { getByTestId } = renderPanel();
+    fireEvent.input(getByTestId("ai-input"), { target: { value: `TOKEN=${secret} 查看负载` } });
+    await vi.waitFor(() => expect(getByTestId("ai-send").hasAttribute("disabled")).toBe(false));
+    fireEvent.click(getByTestId("ai-send"));
+    await vi.waitFor(() => expect(aiChatStream).toHaveBeenCalled());
+    const request = vi.mocked(aiChatStream).mock.calls[0][0];
+    const outbound = request.messages.map((message) => message.content).join("\n");
+    expect(outbound).not.toContain(secret);
+    expect(outbound).toContain("<redacted>");
+  });
 });

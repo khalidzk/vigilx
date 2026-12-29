@@ -9,10 +9,12 @@ describe("ai assistant panel", () => {
       { name: "shell.exec", description: "", risk: "approval", parameters: {} },
     ]);
     await browser.url("/");
-    await browser.waitUntil(async () => Boolean(await $("[data-testid='rail-ai']")));
-    await $("[data-testid='rail-ai']").click();
-    await browser.waitUntil(async () => Boolean(await $("[data-testid='ai-panel']")));
-    assert.equal(await $("[data-testid='ai-input']").isDisplayed(), true);
+    const rail = await $("[data-testid='rail-ai']");
+    await rail.waitForDisplayed();
+    await rail.click();
+    const input = await $("[data-testid='ai-input']");
+    await input.waitForDisplayed();
+    assert.equal(await input.isDisplayed(), true);
     assert.notEqual(await $("[data-testid='ai-send']").getAttribute("disabled"), null);
     const overflow = await browser.execute(() => {
       const root = document.scrollingElement as HTMLElement | null;

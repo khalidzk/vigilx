@@ -89,10 +89,19 @@ const AiSection: Component = () => {
   const errorText = (key?: string) => (key ? t(key as MessageKey) : "");
   const context = () => settings.settings().ai.context;
   const approval = () => settings.settings().ai.approval;
+  const redaction = () => settings.settings().ai.redaction;
   const updateContext = (patch: Partial<Settings["ai"]["context"]>) =>
     void settings.update({ ai: { ...settings.settings().ai, context: { ...context(), ...patch } } });
   const updateApproval = (patch: Partial<Settings["ai"]["approval"]>) =>
     void settings.update({ ai: { ...settings.settings().ai, approval: { ...approval(), ...patch } } });
+  /** 关闭任一脱敏规则需显式确认（ADR-0008）；开启直接生效。 */
+  const updateRedaction = (patch: Partial<Settings["ai"]["redaction"]>) => {
+    const current = redaction();
+    const keys: (keyof Settings["ai"]["redaction"])[] = ["credentials", "connectionStrings", "privateKeys", "internalHosts"];
+    const turningOff = keys.some((key) => patch[key] === false && current[key] === true);
+    if (turningOff && !window.confirm(t("settings.ai.redactionOffConfirm"))) return;
+    void settings.update({ ai: { ...settings.settings().ai, redaction: { ...redaction(), ...patch } } });
+  };
 
   return (
     <div data-testid="settings-section-ai">
@@ -193,6 +202,42 @@ const AiSection: Component = () => {
           value={approval().maxConcurrent}
           aria-label={t("settings.ai.maxConcurrent")}
           onChange={(event) => updateApproval({ maxConcurrent: Number(event.currentTarget.value) })}
+        />
+      </SettingsRow>
+      <SettingsRow titleKey="settings.ai.redactionCredentials" hintKey="settings.ai.redactionHint">
+        <input
+          type="checkbox"
+          data-testid="settings-ai-redaction-credentials"
+          checked={redaction().credentials}
+          aria-label={t("settings.ai.redactionCredentials")}
+          onChange={(event) => updateRedaction({ credentials: event.currentTarget.checked })}
+        />
+      </SettingsRow>
+      <SettingsRow titleKey="settings.ai.redactionConnectionStrings" hintKey="settings.ai.redactionHint">
+        <input
+          type="checkbox"
+          data-testid="settings-ai-redaction-connection-strings"
+          checked={redaction().connectionStrings}
+          aria-label={t("settings.ai.redactionConnectionStrings")}
+          onChange={(event) => updateRedaction({ connectionStrings: event.currentTarget.checked })}
+        />
+      </SettingsRow>
+      <SettingsRow titleKey="settings.ai.redactionPrivateKeys" hintKey="settings.ai.redactionHint">
+        <input
+          type="checkbox"
+          data-testid="settings-ai-redaction-private-keys"
+          checked={redaction().privateKeys}
+          aria-label={t("settings.ai.redactionPrivateKeys")}
+          onChange={(event) => updateRedaction({ privateKeys: event.currentTarget.checked })}
+        />
+      </SettingsRow>
+      <SettingsRow titleKey="settings.ai.redactionInternalHosts" hintKey="settings.ai.redactionHint">
+        <input
+          type="checkbox"
+          data-testid="settings-ai-redaction-internal-hosts"
+          checked={redaction().internalHosts}
+          aria-label={t("settings.ai.redactionInternalHosts")}
+          onChange={(event) => updateRedaction({ internalHosts: event.currentTarget.checked })}
         />
       </SettingsRow>
       <SettingsRow titleKey="settings.ai.readOnlyAllowlist" hintKey="settings.ai.readOnlyAllowlistHint">

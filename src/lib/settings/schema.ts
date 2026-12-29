@@ -55,6 +55,13 @@ export interface Settings {
       /** 多机矩阵并发上限（ADR-0008）。 */
       maxConcurrent: number;
     };
+    /** 发送前脱敏规则（SPEC-0006 §3.5）：默认全开；关闭需显式确认。 */
+    redaction: {
+      credentials: boolean;
+      connectionStrings: boolean;
+      privateKeys: boolean;
+      internalHosts: boolean;
+    };
   };
 }
 
@@ -74,7 +81,11 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   connection: { autoReconnect: true, reconnectDelayMs: 2000, maxReconnectAttempts: 3 },
   workbench: { hostPanelHidden: false, monitorPanelHidden: false },
-  ai: { context: { screen: false, snapshot: false }, approval: { readOnlyAllowlist: [], maxConcurrent: 5 } },
+  ai: {
+    context: { screen: false, snapshot: false },
+    approval: { readOnlyAllowlist: [], maxConcurrent: 5 },
+    redaction: { credentials: true, connectionStrings: true, privateKeys: true, internalHosts: true },
+  },
 };
 
 const LOCALES = new Set(["auto", "zh-CN", "en-US"]);
@@ -186,6 +197,19 @@ export function parseSettings(input: unknown): { settings: Settings; rejected: s
   if (allowlistInvalidShape || allowlistRejected) {
     rejected.push("ai.approval.readOnlyAllowlist");
   }
+  const aiRedaction = isRecord(ai.redaction) ? ai.redaction : {};
+  const redactionFlags = {
+    credentials: aiRedaction.credentials,
+    connectionStrings: aiRedaction.connectionStrings,
+    privateKeys: aiRedaction.privateKeys,
+    internalHosts: aiRedaction.internalHosts,
+  } as Record<string, unknown>;
+  const redaction = { ...DEFAULT_SETTINGS.ai.redaction };
+  for (const key of Object.keys(redaction) as (keyof typeof redaction)[]) {
+    const value = redactionFlags[key];
+    if (typeof value === "boolean") redaction[key] = value;
+    else if (value !== undefined) rejected.push(`ai.redaction.${key}`);
+  }
 
   return {
     settings: {
@@ -201,6 +225,7 @@ export function parseSettings(input: unknown): { settings: Settings; rejected: s
       ai: {
         context: { screen: aiScreen, snapshot: aiSnapshot },
         approval: { readOnlyAllowlist, maxConcurrent },
+        redaction,
       },
     },
     rejected,

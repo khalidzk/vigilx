@@ -19,13 +19,14 @@ vi.mock("../../lib/ai/providers", () => ({
 
 function renderSection() {
   const service = createSettingsService(new MemoryStorage());
-  return render(() => (
+  const view = render(() => (
     <I18nProvider i18n={createI18n("zh-CN")}>
       <SettingsProvider service={service}>
         <AiSection />
       </SettingsProvider>
     </I18nProvider>
   ));
+  return { ...view, service };
 }
 
 describe("AiSection", () => {
@@ -122,5 +123,27 @@ describe("AiSection", () => {
     concurrency.value = "8";
     concurrency.dispatchEvent(new Event("change", { bubbles: true }));
     await vi.waitFor(() => expect((getByTestId("settings-ai-max-concurrent") as HTMLInputElement).value).toBe("8"));
+  });
+
+  it("defaults redaction to all-on and requires confirmation to turn a rule off", async () => {
+    const { getByTestId, service } = renderSection();
+    await vi.waitFor(() => expect(getByTestId("settings-ai-redaction-credentials")).toBeTruthy());
+    const toggle = getByTestId("settings-ai-redaction-credentials") as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    expect((getByTestId("settings-ai-redaction-internal-hosts") as HTMLInputElement).checked).toBe(true);
+
+    window.confirm = vi.fn().mockReturnValue(false);
+    toggle.checked = false;
+    toggle.dispatchEvent(new Event("change", { bubbles: true }));
+    await Promise.resolve();
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(service.settings().ai.redaction.credentials).toBe(true);
+
+    window.confirm = vi.fn().mockReturnValue(true);
+    toggle.checked = false;
+    toggle.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() =>
+      expect((getByTestId("settings-ai-redaction-credentials") as HTMLInputElement).checked).toBe(false),
+    );
   });
 });

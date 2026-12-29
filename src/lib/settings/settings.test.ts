@@ -131,4 +131,26 @@ describe("settings", () => {
     expect(bounded.settings.ai.approval.maxConcurrent).toBe(5);
     expect(bounded.rejected).toEqual(["ai.approval.maxConcurrent", "ai.approval.readOnlyAllowlist"]);
   });
+
+  it("defaults redaction rules to all-on and validates per-category toggles", () => {
+    expect(DEFAULT_SETTINGS.ai.redaction).toEqual({
+      credentials: true,
+      connectionStrings: true,
+      privateKeys: true,
+      internalHosts: true,
+    });
+    const partial = parseSettings({ ai: { redaction: { internalHosts: false } } });
+    expect(partial.settings.ai.redaction).toEqual({
+      credentials: true,
+      connectionStrings: true,
+      privateKeys: true,
+      internalHosts: false,
+    });
+    expect(partial.rejected).toEqual([]);
+
+    const bad = parseSettings({ ai: { redaction: { credentials: "no", privateKeys: 0 } } });
+    expect(bad.settings.ai.redaction.credentials).toBe(true);
+    expect(bad.settings.ai.redaction.privateKeys).toBe(true);
+    expect(bad.rejected).toEqual(["ai.redaction.credentials", "ai.redaction.privateKeys"]);
+  });
 });

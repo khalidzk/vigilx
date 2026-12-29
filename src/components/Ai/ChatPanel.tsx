@@ -19,6 +19,7 @@ import { providersService } from "../../lib/ai/providers";
 import { runConversation } from "../../lib/ai/conversation";
 import { runMatrix, type MatrixResult, type MatrixTarget } from "../../lib/ai/matrix";
 import { createApprovalCoordinator } from "../../lib/ai/approval-coordinator";
+import { redactForProvider } from "../../lib/ai/redact";
 import { useSettingsService } from "../../lib/settings/provider";
 import ApprovalCard from "./ApprovalCard";
 
@@ -114,6 +115,11 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
             const unlisten = await onAiToolCall((event) => {
               if (event.requestId === id) calls.push(event.call);
             });
+            const rules = settingsService.settings().ai.redaction;
+            const outbound = roundMessages.map((message) => ({
+              ...message,
+              content: redactForProvider(message.content, rules),
+            }));
             try {
               await aiChatStream({
                 requestId: id,
@@ -121,7 +127,7 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
                 baseUrl: provider.baseUrl,
                 model: provider.model,
                 apiKey,
-                messages: roundMessages,
+                messages: outbound,
               });
             } finally {
               unlisten();
