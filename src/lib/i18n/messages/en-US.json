@@ -175,6 +175,7 @@
   "ai.matrix.ok": "Done",
   "ai.matrix.denied": "Denied",
   "ai.matrix.error": "Error",
+  "ai.matrix.differs": "Differs",
   "ai.export.title": "More",
   "ai.export.button": "Export context (redacted)",
   "settings.ai.contextScreen": "Allow screen injection",

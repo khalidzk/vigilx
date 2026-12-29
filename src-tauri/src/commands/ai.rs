@@ -111,6 +111,17 @@ pub fn ai_approval_begin(
     gate.begin(call, level, hosts)
 }
 
+/// 创建计划级审批记录（一次审批覆盖整个矩阵计划，ADR-0008 §5）。
+#[tauri::command]
+pub fn ai_approval_begin_plan(
+    gate: State<'_, ApprovalGate>,
+    calls: Vec<ToolCall>,
+    level: ApprovalLevel,
+    hosts: Vec<String>,
+) -> Result<ApprovalTicket, VigilxError> {
+    gate.begin_plan(calls, level, hosts)
+}
+
 /// 记录审批决议并写审计；危险级必须输入唯一主机名。
 #[tauri::command]
 pub fn ai_approval_resolve(

@@ -2029,3 +2029,8 @@ textarea:focus-visible,
   box-shadow: var(--shadow-float);
   cursor: pointer;
 }
+
+.ai-matrix-diff {
+  color: var(--status-warn);
+  font-weight: 600;
+}

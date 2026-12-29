@@ -19,9 +19,14 @@ function ticket(overrides: Partial<ApprovalTicket> = {}): ApprovalTicket {
 
 type BeginFn = (call: ToolCall, level: ApprovalTicket["level"], hosts: string[]) => Promise<ApprovalTicket>;
 type ResolveFn = (decision: { id: string; approved: boolean; sessionAllowed?: boolean; confirmation?: string }) => Promise<void>;
+type BeginPlanFn = (calls: ToolCall[], level: ApprovalTicket["level"], hosts: string[]) => Promise<ApprovalTicket>;
 
-function coordinatorWith(begin: BeginFn, resolve: ResolveFn = vi.fn(async () => undefined)) {
-  return createApprovalCoordinator({ specs: () => specs, settings: () => settings, hostOf: () => "web-1", begin, resolve });
+function coordinatorWith(
+  begin: BeginFn,
+  resolve: ResolveFn = vi.fn(async () => undefined),
+  beginPlan?: BeginPlanFn,
+) {
+  return createApprovalCoordinator({ specs: () => specs, settings: () => settings, hostOf: () => "web-1", begin, resolve, beginPlan });
 }
 
 describe("createApprovalCoordinator", () => {
@@ -67,5 +72,33 @@ describe("createApprovalCoordinator", () => {
       throw { code: "ai.approval_denied", message: "refused" };
     });
     await expect(coordinatorWith(begin).request(shell("rm -rf /"))).resolves.toBeNull();
+  });
+
+  it("requestPlan sends all calls to the backend and resolves once", async () => {
+    const calls: ToolCall[] = [
+      { id: "c1", name: "shell_exec", arguments: { sessionId: "s-1", command: "uptime" } },
+      { id: "c2", name: "shell_exec", arguments: { sessionId: "s-2", command: "uptime" } },
+    ];
+    const beginPlan = vi.fn(async (_calls: ToolCall[], _level: string, _hosts: string[]) => ticket());
+    const resolve = vi.fn(async () => undefined);
+    const coordinator = coordinatorWith(vi.fn(async () => ticket()), resolve, beginPlan);
+    const promise = coordinator.requestPlan(calls, ["web-1", "web-2"]);
+    await vi.waitFor(() => expect(coordinator.pending()).toHaveLength(1));
+    expect(beginPlan.mock.calls[0][0]).toEqual(calls);
+    expect(beginPlan.mock.calls[0][1]).toBe("change");
+    expect(beginPlan.mock.calls[0][2]).toEqual(["web-1", "web-2"]);
+    coordinator.resolve("approval-1", { approved: true, sessionAllowed: false });
+    await expect(promise).resolves.toBe("approval-1");
+  });
+
+  it("requestPlan returns null for mixed readonly / change levels", async () => {
+    const calls: ToolCall[] = [
+      { id: "c1", name: "host_facts_get", arguments: { sessionId: "s-1" } },
+      { id: "c2", name: "shell_exec", arguments: { sessionId: "s-2", command: "uptime" } },
+    ];
+    const beginPlan = vi.fn();
+    const coordinator = coordinatorWith(vi.fn(async () => ticket()), undefined, beginPlan);
+    await expect(coordinator.requestPlan(calls, ["web-1", "web-2"])).resolves.toBeNull();
+    expect(beginPlan).not.toHaveBeenCalled();
   });
 });

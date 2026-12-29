@@ -67,6 +67,11 @@ export function aiApprovalBegin(call: ToolCall, level: ApprovalLevel, hosts: str
   return invokeCommand<ApprovalTicket>("ai_approval_begin", { call, level, hosts });
 }
 
+/** 创建计划级审批记录（一次审批覆盖整个矩阵计划，ADR-0008 §5）。 */
+export function aiApprovalBeginPlan(calls: ToolCall[], level: ApprovalLevel, hosts: string[]): Promise<ApprovalTicket> {
+  return invokeCommand<ApprovalTicket>("ai_approval_begin_plan", { calls, level, hosts });
+}
+
 /** 提交审批决议；决议与执行均记录审计（ADR-0008）。 */
 export function aiApprovalResolve(decision: ApprovalDecisionInput): Promise<void> {
   return invokeCommand<void>("ai_approval_resolve", { decision });

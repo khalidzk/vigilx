@@ -56,7 +56,8 @@ pub struct ResolvedApproval {
 #[derive(Clone, Debug)]
 struct ApprovalRecord {
     id: String,
-    call: ToolCall,
+    calls: Vec<ToolCall>,
+    consumed: Vec<bool>,
     level: ApprovalLevel,
     hosts: Vec<String>,
     command: Option<String>,
@@ -109,13 +110,30 @@ impl ApprovalGate {
         level: ApprovalLevel,
         hosts: Vec<String>,
     ) -> Result<ApprovalTicket, VigilxError> {
-        parse_tool_call(&call)?;
-        let tool_needs_approval = tool_requires_approval(&call);
-        if !tool_needs_approval {
+        self.begin_plan(vec![call], level, hosts)
+    }
+
+    /// 创建审批记录（单调用或计划级）；会话内已允许的变更直接返回 approved 凭据。
+    pub fn begin_plan(
+        &self,
+        calls: Vec<ToolCall>,
+        level: ApprovalLevel,
+        hosts: Vec<String>,
+    ) -> Result<ApprovalTicket, VigilxError> {
+        if calls.is_empty() {
             return Err(VigilxError::coded(
                 CODE_AI_APPROVAL_INVALID,
-                "read-only tools do not use approval tickets",
+                "plan requires at least one tool call",
             ));
+        }
+        for call in &calls {
+            parse_tool_call(call)?;
+            if !tool_requires_approval(call) {
+                return Err(VigilxError::coded(
+                    CODE_AI_APPROVAL_INVALID,
+                    "read-only tools do not use approval tickets",
+                ));
+            }
         }
         if level == ApprovalLevel::Readonly {
             return Err(VigilxError::coded(
@@ -123,14 +141,15 @@ impl ApprovalGate {
                 "approval tool cannot be classified as readonly",
             ));
         }
-        let command = command_of(&call);
-        let scope = scope_key(&call, &hosts);
+        let command = command_of(calls.first().expect("checked non-empty above"));
+        let scopes: Vec<_> = calls.iter().map(|call| scope_key(call, &hosts)).collect();
         if level != ApprovalLevel::Dangerous
-            && self
-                .session_allowed
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .contains(&scope)
+            && scopes.iter().all(|scope| {
+                self.session_allowed
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .contains(scope)
+            })
         {
             let ticket = ApprovalTicket {
                 id: new_id(),
@@ -141,7 +160,7 @@ impl ApprovalGate {
             };
             self.push_record(
                 ticket.id.clone(),
-                call,
+                calls,
                 level,
                 hosts,
                 ApprovalStatus::Approved,
@@ -163,7 +182,7 @@ impl ApprovalGate {
         };
         self.push_record(
             ticket.id.clone(),
-            call,
+            calls,
             level,
             hosts,
             ApprovalStatus::Pending,
@@ -218,13 +237,17 @@ impl ApprovalGate {
             approved,
             session_allowed,
         };
-        let scope = (record.call.clone(), record.hosts.clone());
+        let scopes: Vec<_> = record
+            .calls
+            .iter()
+            .map(|call| scope_key(call, &record.hosts))
+            .collect();
         drop(records);
         if session_allowed {
             self.session_allowed
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .insert(scope_key(&scope.0, &scope.1));
+                .extend(scopes);
         }
         Ok(resolved)
     }
@@ -267,10 +290,20 @@ impl ApprovalGate {
                 "approval was not granted",
             ));
         }
-        if record.call != *call {
+        let call_index = record
+            .calls
+            .iter()
+            .position(|planned| planned == call)
+            .ok_or_else(|| {
+                VigilxError::coded(
+                    CODE_AI_APPROVAL_INVALID,
+                    "approval does not match tool call",
+                )
+            })?;
+        if record.consumed[call_index] {
             return Err(VigilxError::coded(
-                CODE_AI_APPROVAL_INVALID,
-                "approval does not match tool call",
+                CODE_AI_APPROVAL_DENIED,
+                "this call has already been executed",
             ));
         }
         let permit = ApprovalPermit {
@@ -279,25 +312,27 @@ impl ApprovalGate {
             hosts: record.hosts.clone(),
             command: record.command.clone(),
         };
-        record.status = ApprovalStatus::Denied;
+        record.consumed[call_index] = true;
         Ok(permit)
     }
 
     fn push_record(
         &self,
         id: String,
-        call: ToolCall,
+        calls: Vec<ToolCall>,
         level: ApprovalLevel,
         hosts: Vec<String>,
         status: ApprovalStatus,
     ) {
-        let command = command_of(&call);
+        let command = calls.first().and_then(command_of);
+        let consumed = vec![false; calls.len()];
         self.records
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .push(ApprovalRecord {
                 id,
-                call,
+                calls,
+                consumed,
                 level,
                 hosts,
                 command,
@@ -520,5 +555,93 @@ mod tests {
             .begin(call, ApprovalLevel::Change, vec!["web-1".into()])
             .unwrap_err();
         assert_eq!(error.code(), CODE_AI_APPROVAL_INVALID);
+    }
+
+    #[test]
+    fn plan_ticket_covers_all_calls_with_independent_consumption() {
+        let gate = ApprovalGate::default();
+        let call_1 = ToolCall {
+            id: "c1".into(),
+            name: "shell.exec".into(),
+            arguments: json!({"sessionId": "ssh-1", "command": "uptime"}),
+        };
+        let call_2 = ToolCall {
+            id: "c2".into(),
+            name: "shell.exec".into(),
+            arguments: json!({"sessionId": "ssh-2", "command": "uptime"}),
+        };
+        let ticket = gate
+            .begin_plan(
+                vec![call_1.clone(), call_2.clone()],
+                ApprovalLevel::Change,
+                vec!["web-1".into(), "web-2".into()],
+            )
+            .unwrap();
+        assert_eq!(ticket.status, ApprovalStatus::Pending);
+        gate.resolve(&ticket.id, true, false, None).unwrap();
+        assert!(gate.authorize(&call_1, Some(&ticket.id)).is_ok());
+        assert!(gate.authorize(&call_2, Some(&ticket.id)).is_ok());
+        let error = gate.authorize(&call_1, Some(&ticket.id)).unwrap_err();
+        assert_eq!(error.code(), CODE_AI_APPROVAL_DENIED);
+    }
+
+    #[test]
+    fn plan_ticket_rejects_call_outside_plan() {
+        let gate = ApprovalGate::default();
+        let call_1 = ToolCall {
+            id: "c1".into(),
+            name: "shell.exec".into(),
+            arguments: json!({"sessionId": "ssh-1", "command": "uptime"}),
+        };
+        let outsider = shell("reboot");
+        let ticket = gate
+            .begin_plan(vec![call_1], ApprovalLevel::Change, vec!["web-1".into()])
+            .unwrap();
+        gate.resolve(&ticket.id, true, false, None).unwrap();
+        let error = gate.authorize(&outsider, Some(&ticket.id)).unwrap_err();
+        assert_eq!(error.code(), CODE_AI_APPROVAL_INVALID);
+    }
+
+    #[test]
+    fn plan_dangerous_with_multiple_hosts_is_rejected() {
+        let gate = ApprovalGate::default();
+        let call = shell("rm -rf /tmp/x");
+        let error = gate
+            .begin_plan(
+                vec![call],
+                ApprovalLevel::Dangerous,
+                vec!["web-1".into(), "web-2".into()],
+            )
+            .unwrap_err();
+        assert_eq!(error.code(), CODE_AI_APPROVAL_DENIED);
+    }
+
+    #[test]
+    fn plan_change_session_allowed_auto_approves_when_all_scopes_match() {
+        let gate = ApprovalGate::default();
+        let call_1 = ToolCall {
+            id: "c1".into(),
+            name: "shell.exec".into(),
+            arguments: json!({"sessionId": "ssh-1", "command": "uptime"}),
+        };
+        let call_2 = ToolCall {
+            id: "c2".into(),
+            name: "shell.exec".into(),
+            arguments: json!({"sessionId": "ssh-2", "command": "uptime"}),
+        };
+        // 先对单调用做会话允许
+        let single = gate
+            .begin(call_1.clone(), ApprovalLevel::Change, vec!["web-1".into()])
+            .unwrap();
+        gate.resolve(&single.id, true, true, None).unwrap();
+        // call_1 自动放行；call_2 仍是 pending（scope 未允许）
+        let ticket = gate
+            .begin_plan(
+                vec![call_1, call_2],
+                ApprovalLevel::Change,
+                vec!["web-1".into(), "web-2".into()],
+            )
+            .unwrap();
+        assert_eq!(ticket.status, ApprovalStatus::Pending);
     }
 }

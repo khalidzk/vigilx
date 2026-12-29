@@ -102,6 +102,7 @@ pub fn run() {
             commands::ai::ai_tool_specs,
             commands::ai::ai_tool_execute,
             commands::ai::ai_approval_begin,
+            commands::ai::ai_approval_begin_plan,
             commands::ai::ai_approval_resolve,
             commands::facts::collect_host_facts,
             commands::facts::get_host_facts,

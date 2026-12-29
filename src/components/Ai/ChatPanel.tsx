@@ -186,7 +186,7 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
               setMatrixBusy(true);
               const results = await runMatrix(
                 {
-                  approve: (hostCall) => approvals.request(hostCall),
+                  approvePlan: (hostCalls) => approvals.requestPlan(hostCalls, targets.map((t) => t.hostname)),
                   execute: (hostCall, hostApprovalId) => aiToolExecute(hostCall, hostApprovalId),
                   maxConcurrent,
                 },
@@ -319,6 +319,9 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
                   <td>{t(row.status === "success" ? "ai.matrix.ok" : row.status === "denied" ? "ai.matrix.denied" : "ai.matrix.error")}</td>
                   <td>{row.exitCode ?? "—"}</td>
                   <td>{row.durationMs ?? "—"}</td>
+                  <Show when={row.differs}>
+                    <td class="ai-matrix-diff">{t("ai.matrix.differs")}</td>
+                  </Show>
                 </tr>
               )}
             </For>

@@ -14,6 +14,7 @@ vi.mock("../../lib/ipc/ai", () => ({
   aiToolExecute: vi.fn(),
   aiToolSpecs: vi.fn(),
   aiApprovalBegin: vi.fn(),
+  aiApprovalBeginPlan: vi.fn(),
   aiApprovalResolve: vi.fn(),
   onAiStream: vi.fn(async () => () => undefined),
   onAiToolCall: vi.fn(async () => () => undefined),

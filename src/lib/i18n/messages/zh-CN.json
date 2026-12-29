@@ -175,6 +175,7 @@
   "ai.matrix.ok": "完成",
   "ai.matrix.denied": "已拒绝",
   "ai.matrix.error": "失败",
+  "ai.matrix.differs": "差异",
   "ai.export.title": "更多",
   "ai.export.button": "导出上下文（已脱敏）",
   "settings.ai.contextScreen": "允许屏幕注入",
