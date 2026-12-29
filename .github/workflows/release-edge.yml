@@ -81,28 +81,55 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macOS 在 M1 加入（M0 = Windows 桌面验证，PRD-M0-010）。
-          # M1 矩阵参考 magpie：macos-latest（arm64）+ macos-15-intel（x86_64），job timeout ≥ 45min，
-          # 并接受 macos-latest 高峰期排队 15–60min（2026-12-23 实测 macOS runner 长时间无分配）。
+          # S6（plan §7 / spec §3.7）：macOS 双矩阵进 Edge；job timeout ≥ 45min（spec 要求）。
+          # macos-latest 高峰期排队 15–60min（lessons §17 / 2026-12-23 实测），验收不阻塞在 macOS。
+          - name: macOS (Apple Silicon)
+            os: macos-latest
+            rust-targets: aarch64-apple-darwin
+            args: "--target aarch64-apple-darwin --bundles dmg,app"
+            bundle-dir: src-tauri/target/aarch64-apple-darwin/release/bundle
+            size-platform: macos
+            size-enforce: "false"
+            artifact-name-suffix: macos-aarch64
+            updater-arch: aarch64
+            artifact-paths: |
+              src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+              src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz
+              src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
+          - name: macOS (Intel)
+            os: macos-15-intel
+            rust-targets: x86_64-apple-darwin
+            args: "--target x86_64-apple-darwin --bundles dmg,app"
+            bundle-dir: src-tauri/target/x86_64-apple-darwin/release/bundle
+            size-platform: macos
+            size-enforce: "false"
+            artifact-name-suffix: macos-x64
+            updater-arch: x64
+            artifact-paths: |
+              src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
+              src-tauri/target/x86_64-apple-darwin/release/bundle/macos/*.app.tar.gz
+              src-tauri/target/x86_64-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
           - name: Linux (x86_64)
             os: ubuntu-22.04
             rust-targets: ""
             args: "--bundles deb,appimage"
             bundle-dir: src-tauri/target/release/bundle
             size-platform: linux
+            artifact-name-suffix: linux
             # M0 预算只承诺 Windows x64：Linux 是 CI 冒烟产物，report-only（80MB 根因 = linuxdeploy 打包 webkit/gtk 栈，M1 瘦身）
             size-enforce: "false"
             artifact-paths: |
               src-tauri/target/release/bundle/deb/*.deb
               src-tauri/target/release/bundle/appimage/*.AppImage
-              src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz
-              src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz.sig
+              # Tauri v2：AppImage 更新包 = AppImage 本体 + .sig（tauri-bundler appimage.rs；v1 的 .tar.gz 不会生成）
+              src-tauri/target/release/bundle/appimage/*.AppImage.sig
           - name: Windows (x64)
             os: windows-latest
             rust-targets: ""
             args: "--bundles nsis,msi"
             bundle-dir: src-tauri/target/release/bundle
             size-platform: windows
+            artifact-name-suffix: windows
             size-enforce: "true"
             artifact-paths: |
               src-tauri/target/release/bundle/nsis/*.exe
@@ -128,8 +155,9 @@ jobs:
           bundle-dir: ${{ matrix.bundle-dir }}
           size-platform: ${{ matrix.size-platform }}
           size-enforce: ${{ matrix.size-enforce }}
-          artifact-name: bundle-${{ matrix.size-platform }}
+          artifact-name: bundle-${{ matrix.artifact-name-suffix }}
           artifact-paths: ${{ matrix.artifact-paths }}
+          updater-arch: ${{ matrix.updater-arch }}
           # Release 由 publish job 在 tag 创建后统一建立；这里只上传 artifact
           release-tag: ""
 

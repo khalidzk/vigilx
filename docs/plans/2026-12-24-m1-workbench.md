@@ -97,7 +97,7 @@
 ## 7. 切片 S6 · 平台收尾与 M1 验收（第 6 周）
 
 - macOS 双矩阵进 Edge（`macos-latest` + `macos-15-intel`）。
-- Linux 更新器产物调研落地（`AppImage.tar.gz` + `.sig` → `daily.json` 多平台）。
+- Linux 更新器产物调研落地（调研结论：Tauri v2 = `.AppImage` + `.sig`，v1 `.tar.gz` 不生成；`daily.json` 补 macOS aarch64/x64 + linux-x86_64）。
 - Edge 路径守卫方案定稿（docs / CI-only 是否跳过发版）并实现。
 - 性能补测：1 监控会话内存、真冷启动、多会话基线；`docs/benchmarks.md` 增补。
 - keyring 卸载 hook 评估结论（做 / 不做 + 理由）。

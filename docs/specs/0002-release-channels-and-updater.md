@@ -29,8 +29,10 @@
   "pub_date": "2026-12-22T12:00:00Z",
   "platforms": {
     "windows-x86_64": { "signature": "<.sig 内容>", "url": "https://github.com/khalidzk/vigilx/releases/download/v0.1.12/VigilX_0.1.12_x64-setup.exe" },
+    // bundler 原名 VigilX.app.tar.gz 无版本/架构；build-release 上传前重命名为 V_<ver>_<arch>.app.tar.gz。
     "darwin-aarch64": { "signature": "…", "url": "…/VigilX_0.1.12_aarch64.app.tar.gz" },
-    "linux-x86_64":   { "signature": "…", "url": "…/VigilX_0.1.12_amd64.AppImage.tar.gz" }
+    "darwin-x86_64":  { "signature": "…", "url": "…/VigilX_0.1.12_x64.app.tar.gz" },
+    "linux-x86_64":   { "signature": "…", "url": "…/VigilX_0.1.12_amd64.AppImage" }
   }
 }
 ```

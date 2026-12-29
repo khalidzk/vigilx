@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 // 把 dist/ 里的安装包与 .sig 映射为更新器平台清单：[{ platform, file, signature }]。
-// 平台判定按文件名后缀；同一平台多文件时优先更新器实际下载的包（NSIS setup.exe / app.tar.gz / AppImage.tar.gz）。
+// 平台判定按文件名后缀；同一平台多文件时优先更新器实际下载的包。
+// Tauri v2 更新包格式（tauri-bundler appimage.rs："the updater artifact is the AppImage itself"）：
+//   Windows = NSIS setup.exe；macOS = .app.tar.gz（分 aarch64 / x64）；Linux = .AppImage 本体（非 v1 的 .tar.gz）。
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const RULES = [
   { platform: "windows-x86_64", test: /_x64-setup\.exe$/ },
-  { platform: "darwin-aarch64", test: /\.app\.tar\.gz$/ },
-  { platform: "linux-x86_64", test: /_amd64\.AppImage\.tar\.gz$/ },
+  { platform: "darwin-aarch64", test: /_aarch64\.app\.tar\.gz$/ },
+  { platform: "darwin-x86_64", test: /_x64\.app\.tar\.gz$/ },
+  { platform: "linux-x86_64", test: /_amd64\.AppImage$/ },
 ];
 
 export function mapArtifacts(files, readSignature) {
