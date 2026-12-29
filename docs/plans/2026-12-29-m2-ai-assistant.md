@@ -6,12 +6,11 @@
 
 ## S1 · 供应商与密钥（PRD-AI-001 / 007）
 
-1. `src-tauri/src/ipc/models.rs`：`AiProviderConfig`（id/name/protocol/base_url/model，无密钥）+ ts-rs 绑定；`CreateAiProvider` / `AiTestResult`。
-2. `src-tauri/src/storage.rs` migration v4：`ai_providers` 表（无密钥列）。
-3. `src-tauri/src/ai/mod.rs`：`AiProvider` trait + `openai` / `anthropic` adapter（reqwest rustls；test_connection / list_models 先行，stream_chat S3 补）。
-4. `src-tauri/src/commands/ai.rs`：`ai_provider_set_config` / `ai_provider_delete` / `ai_provider_list` / `ai_test_connection`（密钥 keyring 读写，复用 credential 命令）。
-5. 前端：`src/lib/ipc/ai.ts` + settings 新分区「AI 供应商」；密钥不回显；测试连接按钮。
-6. 门禁：ts-rs 绑定断言、adapter 单测（http mock / 错误码映射）、E2E（添加供应商→测试→保存→列表）。
+1. 存储沿用 M1 前端 SQL 模式（同 hosts）：`src/lib/ai/model.ts` 纯 TS 类型 + `src/lib/ipc/ai-db.ts`（共享 vigilxDatabase）；`src-tauri/src/storage.rs` migration v4 `ai_providers`（无密钥列）。
+2. `src-tauri/src/ai/provider.rs`：`AiProtocol` + openai/anthropic 模型列表 adapter（reqwest rustls、禁重定向、baseUrl 校验拒 userinfo、15s 超时、错误码映射；stream_chat S3 补）。
+3. `src-tauri/src/commands/ai.rs`：`ai_test_connection`（密钥瞬态传入；配置 CRUD 走前端 ai-db + 既有 credential 命令，key = ai:<id>）。
+4. 前端：`src/lib/ai/providers.ts`（save 回滚/trim/编辑保留）+ settings「AI 供应商」分区（掩码/测试/删除失败可见）。
+5. 门禁：adapter 单测（进程内 HTTP：鉴权头/401/重定向不出界/无 id 拒绝）、providers/ai-db/AiSection 单测、E2E（添加→测试→保存→掩码）。
 
 ## S2 · 主机事实（PRD-AI-002）
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getErrorCode, parseHostKeyChanged } from "./errors";
+import { describeError, getErrorCode, parseHostKeyChanged } from "./errors";
 
 describe("host key errors", () => {
   it("returns the stable IPC code", () => {
@@ -26,5 +26,20 @@ describe("host key errors", () => {
 
   it("returns null for a malformed message instead of pretending both keys exist", () => {
     expect(parseHostKeyChanged({ code: "ssh.host_key_changed", message: "changed" })).toBeNull();
+  });
+
+  it("localizes bare i18n-key errors instead of showing the raw key", () => {
+    const messages = new Set(["ai.error.apiKeyRequired"]);
+    const text = describeError(
+      new Error("ai.error.apiKeyRequired"),
+      (key) => (key === "ai.error.apiKeyRequired" ? "请输入 API 密钥" : String(key)),
+      (key) => messages.has(String(key)),
+    );
+    expect(text).toBe("请输入 API 密钥");
+  });
+
+  it("falls back to the raw message when it is not a known key", () => {
+    const text = describeError(new Error("boom"), (key) => String(key), () => false);
+    expect(text).toBe("boom");
   });
 });

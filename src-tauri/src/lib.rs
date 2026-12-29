@@ -1,3 +1,4 @@
+pub mod ai;
 pub mod audit;
 pub mod commands;
 pub mod credentials;
@@ -94,6 +95,7 @@ pub fn run() {
             commands::sftp::sftp_exists,
             commands::sftp::local_path_is_dir,
             commands::audit::audit_record_command,
+            commands::ai::ai_test_connection,
             commands::ssh_config::import_ssh_config,
             commands::credentials::credential_set,
             commands::credentials::credential_get,

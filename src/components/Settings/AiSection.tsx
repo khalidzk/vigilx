@@ -1,0 +1,163 @@
+import { createEffect, createSignal, For, Show } from "solid-js";
+import type { Component } from "solid-js";
+import { useI18n, type MessageKey } from "../../lib/i18n";
+import { describeError } from "../../lib/ipc/errors";
+import { providersService } from "../../lib/ai/providers";
+import { validateAiProviderInput, type AiProvider, type AiProviderInput, type AiProviderFieldErrors } from "../../lib/ai/model";
+import { SettingsRow } from "./sections";
+
+const EMPTY_INPUT: AiProviderInput = { name: "", protocol: "openai", baseUrl: "", model: "", apiKey: "" };
+
+/** AI 供应商（PRD-AI-001/007）：BYOK；密钥只进 keyring，保存后不回显。 */
+const AiSection: Component = () => {
+  const { t, hasMessage } = useI18n();
+  const [providers, setProviders] = createSignal<AiProvider[]>([]);
+  const [editingId, setEditingId] = createSignal<string | null>(null);
+  const [formOpen, setFormOpen] = createSignal(false);
+  const [input, setInput] = createSignal<AiProviderInput>(EMPTY_INPUT);
+  const [errors, setErrors] = createSignal<AiProviderFieldErrors>({});
+  const [busy, setBusy] = createSignal(false);
+  const [testResult, setTestResult] = createSignal<{ ok: boolean; text: string } | null>(null);
+
+  const refresh = async () => setProviders(await providersService.list());
+  createEffect(
+    () => 1,
+    () => {
+      queueMicrotask(() => void refresh().catch(() => undefined));
+    },
+  );
+
+  const patch = (partial: Partial<AiProviderInput>) => setInput((current) => ({ ...current, ...partial }));
+
+  const openCreate = () => {
+    setEditingId(null);
+    setInput(EMPTY_INPUT);
+    setErrors({});
+    setTestResult(null);
+    setFormOpen(true);
+  };
+  const openEdit = (provider: AiProvider) => {
+    setEditingId(provider.id);
+    setInput({ name: provider.name, protocol: provider.protocol, baseUrl: provider.baseUrl, model: provider.model, apiKey: "" });
+    setErrors({});
+    setTestResult(null);
+    setFormOpen(true);
+  };
+
+  const save = async () => {
+    const nextErrors = validateAiProviderInput(input(), editingId() !== null);
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+    setBusy(true);
+    try {
+      await providersService.save(input(), editingId() ?? undefined);
+      setFormOpen(false);
+      await refresh();
+    } catch (caught) {
+      setTestResult({ ok: false, text: describeError(caught, t, hasMessage) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const test = async () => {
+    setBusy(true);
+    setTestResult(null);
+    try {
+      const models = await providersService.testDraft(input(), editingId() ?? undefined);
+      setTestResult({ ok: true, text: t("ai.testOk", { count: models.length }) });
+    } catch (caught) {
+      setTestResult({ ok: false, text: describeError(caught, t, hasMessage) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (provider: AiProvider) => {
+    if (!window.confirm(t("ai.confirmDelete", { name: provider.name }))) return;
+    try {
+      await providersService.remove(provider.id);
+      await refresh();
+    } catch (caught) {
+      setTestResult({ ok: false, text: describeError(caught, t, hasMessage) });
+    }
+  };
+
+  const errorText = (key?: string) => (key ? t(key as MessageKey) : "");
+
+  return (
+    <div data-testid="settings-section-ai">
+      <For each={providers()}>
+        {(provider) => (
+          <SettingsRow titleKey="ai.providerRow">
+            <div class="ai-provider-row" data-testid={`ai-provider-${provider.id}`}>
+              <span>{provider.name}</span>
+              <span class="settings-row-hint">{provider.protocol} · {provider.model}</span>
+              <span class="ai-provider-key" data-testid={`ai-provider-key-${provider.id}`}>••••</span>
+              <button type="button" class="settings-mini-btn" data-testid={`ai-edit-${provider.id}`} onClick={() => openEdit(provider)}>
+                {t("common.edit")}
+              </button>
+              <button type="button" class="settings-mini-btn danger" data-testid={`ai-delete-${provider.id}`} onClick={() => void remove(provider)}>
+                {t("common.delete")}
+              </button>
+            </div>
+          </SettingsRow>
+        )}
+      </For>
+      <Show when={!formOpen()}>
+        <button type="button" class="settings-mini-btn" data-testid="ai-add" onClick={openCreate}>
+          {t("ai.add")}
+        </button>
+      </Show>
+      <Show when={formOpen()}>
+        <div class="ai-provider-form" data-testid="ai-provider-form">
+          <label>
+            <span>{t("ai.name")}</span>
+            <input data-testid="ai-name" value={input().name} onInput={(event) => patch({ name: event.currentTarget.value })} />
+            <Show when={errors().name}><em class="field-error">{errorText(errors().name)}</em></Show>
+          </label>
+          <label>
+            <span>{t("ai.protocol")}</span>
+            <select data-testid="ai-protocol" value={input().protocol} onChange={(event) => patch({ protocol: event.currentTarget.value as AiProviderInput["protocol"] })}>
+              <option value="openai">{t("ai.protocol.openai")}</option>
+              <option value="anthropic">{t("ai.protocol.anthropic")}</option>
+            </select>
+          </label>
+          <label>
+            <span>{t("ai.baseUrl")}</span>
+            <input data-testid="ai-base-url" value={input().baseUrl} placeholder="https://api.example.com/v1" onInput={(event) => patch({ baseUrl: event.currentTarget.value })} />
+            <Show when={errors().baseUrl}><em class="field-error">{errorText(errors().baseUrl)}</em></Show>
+          </label>
+          <label>
+            <span>{t("ai.model")}</span>
+            <input data-testid="ai-model" value={input().model} placeholder="gpt-4o" onInput={(event) => patch({ model: event.currentTarget.value })} />
+            <Show when={errors().model}><em class="field-error">{errorText(errors().model)}</em></Show>
+          </label>
+          <label>
+            <span>{t("ai.apiKey")}</span>
+            <input data-testid="ai-api-key" type="password" autocomplete="new-password" value={input().apiKey} placeholder={editingId() ? t("ai.apiKeyKeep") : ""} onInput={(event) => patch({ apiKey: event.currentTarget.value })} />
+            <Show when={errors().apiKey}><em class="field-error">{errorText(errors().apiKey)}</em></Show>
+          </label>
+          <div class="settings-clear-actions">
+            <button type="button" class="settings-mini-btn" data-testid="ai-test" disabled={busy()} onClick={() => void test()}>
+              {t("ai.test")}
+            </button>
+            <button type="button" class="settings-mini-btn" data-testid="ai-save" disabled={busy()} onClick={() => void save()}>
+              {t("common.save")}
+            </button>
+            <button type="button" class="settings-mini-btn" data-testid="ai-cancel" disabled={busy()} onClick={() => setFormOpen(false)}>
+              {t("common.cancel")}
+            </button>
+          </div>
+        </div>
+      </Show>
+      <Show when={testResult()}>
+        <p class="settings-row-hint" role="status" data-testid="ai-test-result" data-ok={testResult()!.ok ? "true" : "false"}>
+          {testResult()!.text}
+        </p>
+      </Show>
+    </div>
+  );
+};
+
+export default AiSection;

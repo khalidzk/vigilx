@@ -50,6 +50,11 @@ pub const CODE_SFTP_CANCELLED: &str = "sftp.cancelled";
 pub const CODE_CREDENTIAL_STORE_FAILED: &str = "credential.store_failed";
 pub const CODE_CREDENTIAL_NOT_FOUND: &str = "credential.not_found";
 
+pub const CODE_AI_CONFIG_INVALID: &str = "ai.config_invalid";
+pub const CODE_AI_PROVIDER_UNREACHABLE: &str = "ai.provider_unreachable";
+pub const CODE_AI_AUTH_FAILED: &str = "ai.auth_failed";
+pub const CODE_AI_TIMEOUT: &str = "ai.timeout";
+
 impl VigilxError {
     /// 稳定错误码；前端 i18n 键 = `error.<code>`。
     pub fn code(&self) -> &'static str {
