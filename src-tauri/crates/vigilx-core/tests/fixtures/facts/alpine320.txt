@@ -1,0 +1,30 @@
+# identity
+os_id=alpine
+os_version=3.20.10
+os_pretty=Alpine Linux v3.20
+kernel=6.18.58.1-microsoft-standard-WSL2
+arch=x86_64
+uptime=1313091
+virt=docker
+# resources
+cpu_model=13th Gen Intel(R) Core(TM) i9-13900K
+cpu_cores=32
+mem_total=33455005696
+mounts=/,/dev,/dev/shm,/etc/hostname,/etc/hosts,/etc/resolv.conf,/facts,/proc/acpi,/proc/interrupts,/proc/kcore,/proc/keys,/proc/scsi,/proc/timer_list,/sys/firmware
+# init / pkg
+init=unknown
+pkg=apk
+# runtimes
+runtime:docker=-
+runtime:podman=-
+runtime:nginx=-
+runtime:node=-
+runtime:java=-
+# network
+addresses=172.17.0.2
+# services / cron / users
+failed_units=
+degraded=services
+degraded=risky
+degraded=cron
+users=root,sync,shutdown,halt

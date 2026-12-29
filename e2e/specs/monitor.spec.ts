@@ -33,6 +33,31 @@ describe("monitor panel", () => {
     const collect = await browser.tauri.mock("collect_monitor");
     await collect.mockResolvedValue(snapshot);
 
+    const facts = await browser.tauri.mock("collect_host_facts");
+    await facts.mockResolvedValue({
+      osId: "debian",
+      osVersion: "12",
+      osPretty: "Debian GNU/Linux 12 (bookworm)",
+      kernel: "6.1.0-13-amd64",
+      arch: "x86_64",
+      uptimeSeconds: 259200,
+      virt: "kvm",
+      cpuModel: "demo",
+      cpuCores: 4,
+      memTotalBytes: 34359738368,
+      mounts: ["/"],
+      init: "systemd",
+      pkgManager: "apt",
+      runtimes: [{ name: "docker", version: "24.0.7" }],
+      ports: [{ port: 22, process: "sshd" }],
+      addresses: ["10.0.0.5"],
+      failedUnits: [],
+      riskyUnits: [],
+      cronCount: 3,
+      users: ["root"],
+      degraded: [],
+    });
+
     const credential = await browser.tauri.mock("credential_get");
     await credential.mockResolvedValue("dev-only-placeholder");
     const connect = await browser.tauri.mock("connect_ssh");
@@ -48,6 +73,12 @@ describe("monitor panel", () => {
     await browser.waitUntil(() => exists('[data-testid="monitor-process-row"]'));
     await browser.waitUntil(() => exists('[data-testid="monitor-port-row"]'));
     await browser.waitUntil(() => exists('[data-testid="monitor-failed-service"]'));
+    await browser.waitUntil(
+      async () => (await $('[data-testid="facts-os"]').getText()).includes("Debian GNU/Linux 12"),
+    );
+    await browser.waitUntil(
+      async () => (await $('[data-testid="facts-runtimes"]').getText()).includes("docker@24.0.7"),
+    );
 
     // 历史范围切换：按 value 选择，不依赖界面语言（LESSONS §12）。
     await $('[data-testid="monitor-range"]').selectByAttribute("value", "5m");

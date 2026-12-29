@@ -14,7 +14,7 @@
 
 ## S2 · 主机事实（PRD-AI-002）
 
-1. `src-tauri/resources/facts/collect.sh` + `vigilx-core/src/facts/{model,parser}.rs` + fixtures（系统/资源/初始化/运行时/网络/服务/计划任务计数/用户）。
+1. `src-tauri/resources/facts/collect.sh` + `vigilx-core/src/facts/{model,parser}.rs` + 真实容器录制 fixtures（debian12/alpine320/busybox；系统/资源/初始化/运行时/网络（端口+对外地址）/服务（失败+高危 enabled）/计划任务计数/用户）。
 2. `commands/facts.rs`：`collect_host_facts(sessionId)`（一次 exec，会话缓存）。
 3. 前端：右侧「概览」页展示 + `FactsPanel` 测试。
 4. 压缩序列化 `serializeFactsForPrompt`（单测覆盖 token 预算截断）。

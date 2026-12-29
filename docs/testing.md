@@ -134,6 +134,18 @@ iOS（后置）：同上 + 安全区 + 分享进入。
 - fixture 命名 `<distro><ver>.txt`；录制方式：在对应容器执行 collect.sh 落盘；脱敏：内网 IP 保留网段、主机名替换。
 - 新增字段 = 协议变更 = 走流水线改 spec，parser 与 fixtures 同步更新。
 
+### 12.1 主机事实协议（facts collect.sh，SPEC-0006 §3.2）
+
+- 输出同为 `key=value` 行；一次 SSH exec；只读。
+- 核心字段（缺失 = 解析错误，列出全部缺失）：`kernel` `arch` `uptime` `cpu_cores` `mem_total`。
+- 可选字段：`os_id` `os_version` `os_pretty` `virt` `cpu_model` `mounts=a,b` `init` `pkg` `runtime:<name>=<version|->`（`-`=未安装）`ports:<port>=<process>`（与 §12 同形）`addresses=a,b`（对外 IPv4）`failed_units=a,b` `risky_units=a,b` `cron_count`（降级时不输出，parser 记 None 而非 0）`users=a,b` `degraded=<probe>`。
+- 高危服务固定清单（协议契约，扩清单 = spec 变更）：telnet / rsh / rlogin / vsftpd / proftpd / smbd / nfs-server / rpcbind / redis(-server) / mongod / mysqld / mariadb / postgresql 的 enabled 单元。
+- 降级探针：`os_release` `mounts` `network` `addresses` `services` `risky` `cron` `users`；空结果 ≠ 降级（同 §12）。
+- 启发式近似（如实披露）：cron 计数含 /etc/crontab 环境赋值行；users 按 shell 非 nologin/false 过滤（含 sync/shutdown 等系统账户）。
+- CI 实机门禁：`ci.yml` monitor-script job 同容器矩阵录制 facts → `VIGILX_FACTS_FIXTURES` → `cargo test facts_fixtures`（fixture 测试按发行版前缀匹配，兼容实时命名）。
+- fixtures：`src-tauri/crates/vigilx-core/tests/fixtures/facts/{debian12,alpine320,busybox}.txt`（2026-12-29 真实容器录制）；CI 实时目录经 `VIGILX_FACTS_FIXTURES` 注入；改脚本必须容器重录 + `cargo test facts`。
+- 注入 AI 提示前经 `serializeFactsForPrompt`（预算截断按信息价值递减，truncated 如实标记）。
+
 ## 13. RDP 与 S3 契约测试（M2 前置）
 
 - RDP 文件复制必须覆盖四态：进入队列 → 传输中 → 成功/失败；取消后不得显示成功。

@@ -41,6 +41,7 @@ pub fn run() {
                 &known_hosts_path,
             )?)));
             app.manage(AppState::new(DEFAULT_CAPACITY)?);
+            app.manage(commands::facts::FactsCache::default());
             app.manage(CredentialState::new(Arc::new(KeyringCredentialStore)));
             let diagnostics_dir = app.path().app_local_data_dir()?.join("diagnostics");
             app.manage(Arc::new(diagnostics::Diagnostics::open(&diagnostics_dir)?));
@@ -96,6 +97,8 @@ pub fn run() {
             commands::sftp::local_path_is_dir,
             commands::audit::audit_record_command,
             commands::ai::ai_test_connection,
+            commands::facts::collect_host_facts,
+            commands::facts::get_host_facts,
             commands::ssh_config::import_ssh_config,
             commands::credentials::credential_set,
             commands::credentials::credential_get,

@@ -4,6 +4,7 @@ import { useI18n } from "../../lib/i18n";
 import { useSettingsService } from "../../lib/settings/provider";
 import type { Settings } from "../../lib/settings/schema";
 import type { MonitorSnapshot } from "../../lib/ipc/monitor";
+import { collectHostFacts, type HostFacts } from "../../lib/ipc/facts";
 import { historyDatabase, type HistoryDatabaseHandle } from "../../lib/ipc/history-db";
 import {
   acquireMonitorScheduler,
@@ -64,6 +65,7 @@ const MonitorPanel: Component<MonitorPanelProps> = (props) => {
   const [ports, setPorts] = createSignal<MonitorSnapshot["ports"]>([]);
   const [historySamples, setHistorySamples] = createSignal<HistorySample[]>([]);
   const [range, setRange] = createSignal<HistoryRange>("1s");
+  const [facts, setFacts] = createSignal<HostFacts | null>(null);
 
   const intervalMs = () => settings.settings().monitor.intervalMs;
   const processIntervalMs = () => settings.settings().monitor.processIntervalMs;
@@ -110,6 +112,14 @@ const MonitorPanel: Component<MonitorPanelProps> = (props) => {
       setNetRatesText(null);
       setLastError(null);
       setSystemInfo(null);
+      setFacts(null);
+
+      // 主机事实：连接后采集一次（SPEC-0006 §3.2）；失败不伪造，概览行保持隐藏。
+      void collectHostFacts(sessionId)
+        .then((collected) => {
+          if (!disposed) setFacts(collected);
+        })
+        .catch(() => undefined);
 
       void historyDatabase()
         .then((db) => {
@@ -240,6 +250,25 @@ const MonitorPanel: Component<MonitorPanelProps> = (props) => {
         <dl class="monitor-meta">
           <div><dt>{t("monitor.address")}</dt><dd>{props.address}</dd></div>
           <div><dt>{t("monitor.uptime")}</dt><dd>{uptimeText()}</dd></div>
+          <Show when={facts()}>
+            <div data-testid="facts-os"><dt>{t("facts.os")}</dt><dd>{facts()!.osPretty} · {facts()!.arch}</dd></div>
+            <div data-testid="facts-init"><dt>{t("facts.init")}</dt><dd>{facts()!.init} / {facts()!.pkgManager}</dd></div>
+            <Show when={facts()!.runtimes.some((runtime) => runtime.version)}>
+              <div data-testid="facts-runtimes"><dt>{t("facts.runtimes")}</dt><dd>{facts()!.runtimes.filter((runtime) => runtime.version).map((runtime) => `${runtime.name}@${runtime.version}`).join(", ")}</dd></div>
+            </Show>
+            <Show when={facts()!.users.length > 0}>
+              <div data-testid="facts-users"><dt>{t("facts.users")}</dt><dd>{facts()!.users.join(", ")}</dd></div>
+            </Show>
+            <Show when={facts()!.addresses.length > 0}>
+              <div data-testid="facts-net"><dt>{t("facts.net")}</dt><dd>{facts()!.addresses.join(", ")}</dd></div>
+            </Show>
+            <Show when={facts()!.riskyUnits.length > 0}>
+              <div data-testid="facts-risky"><dt>{t("facts.risky")}</dt><dd>{facts()!.riskyUnits.join(", ")}</dd></div>
+            </Show>
+            <Show when={facts()!.cronCount !== null}>
+              <div data-testid="facts-cron"><dt>{t("facts.cron")}</dt><dd>{facts()!.cronCount}</dd></div>
+            </Show>
+          </Show>
           <Show when={systemInfo()}>
             <div data-testid="monitor-system-info"><dt>{t("monitor.system")}</dt><dd>{systemInfo()?.model} · {systemInfo()?.cores}</dd></div>
           </Show>
