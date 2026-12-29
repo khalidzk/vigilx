@@ -43,6 +43,13 @@ export interface Settings {
     hostPanelHidden: boolean;
     monitorPanelHidden: boolean;
   };
+  /** AI 上下文注入开关（SPEC-0006 §3.5）：屏幕 / 监控快照默认关闭，按需开启。 */
+  ai: {
+    context: {
+      screen: boolean;
+      snapshot: boolean;
+    };
+  };
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -61,6 +68,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   connection: { autoReconnect: true, reconnectDelayMs: 2000, maxReconnectAttempts: 3 },
   workbench: { hostPanelHidden: false, monitorPanelHidden: false },
+  ai: { context: { screen: false, snapshot: false } },
 };
 
 const LOCALES = new Set(["auto", "zh-CN", "en-US"]);
@@ -147,6 +155,13 @@ export function parseSettings(input: unknown): { settings: Settings; rejected: s
   if (workbench.hostPanelHidden !== undefined && typeof workbench.hostPanelHidden !== "boolean") rejected.push("workbench.hostPanelHidden");
   if (workbench.monitorPanelHidden !== undefined && typeof workbench.monitorPanelHidden !== "boolean") rejected.push("workbench.monitorPanelHidden");
 
+  const ai = isRecord(source.ai) ? source.ai : {};
+  const aiContext = isRecord(ai.context) ? ai.context : {};
+  const aiScreen = typeof aiContext.screen === "boolean" ? aiContext.screen : DEFAULT_SETTINGS.ai.context.screen;
+  if (aiContext.screen !== undefined && typeof aiContext.screen !== "boolean") rejected.push("ai.context.screen");
+  const aiSnapshot = typeof aiContext.snapshot === "boolean" ? aiContext.snapshot : DEFAULT_SETTINGS.ai.context.snapshot;
+  if (aiContext.snapshot !== undefined && typeof aiContext.snapshot !== "boolean") rejected.push("ai.context.snapshot");
+
   return {
     settings: {
       locale,
@@ -158,6 +173,7 @@ export function parseSettings(input: unknown): { settings: Settings; rejected: s
       monitor: { intervalMs, processIntervalMs, diskIntervalMs, systemIntervalMs, maxConcurrentSessions },
       connection: { autoReconnect, reconnectDelayMs, maxReconnectAttempts },
       workbench: { hostPanelHidden, monitorPanelHidden },
+      ai: { context: { screen: aiScreen, snapshot: aiSnapshot } },
     },
     rejected,
   };

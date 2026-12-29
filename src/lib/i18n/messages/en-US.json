@@ -141,6 +141,8 @@
   "error.ai.tool_args_invalid": "Invalid tool arguments: {detail}",
   "error.ai.approval_required": "This action requires approval before execution.",
   "error.ai.tool_ui_side": "This tool executes in the UI layer.",
+  "error.ai.context_disabled": "This context injection is disabled in settings.",
+  "error.ai.loop_limit": "Tool call rounds exceeded the limit; stopped.",
   "rail.label": "Workbench",
   "rail.terminal": "Terminal",
   "rail.files": "Files",

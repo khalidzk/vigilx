@@ -82,4 +82,14 @@ describe("settings", () => {
     const parsed = parseSettings({ connection: { reconnectDelayMs: 1, maxReconnectAttempts: 99 }, workbench: { hostPanelHidden: "yes" } });
     expect(parsed.rejected).toEqual(["connection.reconnectDelayMs", "connection.maxReconnectAttempts", "workbench.hostPanelHidden"]);
   });
+
+  it("defaults AI context injection to closed and rejects non-boolean toggles", () => {
+    expect(DEFAULT_SETTINGS.ai.context).toEqual({ screen: false, snapshot: false });
+    const enabled = parseSettings({ ai: { context: { screen: true, snapshot: true } } });
+    expect(enabled.settings.ai.context).toEqual({ screen: true, snapshot: true });
+    expect(enabled.rejected).toEqual([]);
+    const bad = parseSettings({ ai: { context: { screen: "yes", snapshot: 1 } } });
+    expect(bad.settings.ai.context).toEqual({ screen: false, snapshot: false });
+    expect(bad.rejected).toEqual(["ai.context.screen", "ai.context.snapshot"]);
+  });
 });
