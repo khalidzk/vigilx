@@ -55,7 +55,7 @@ describe("runConversation", () => {
         .mockResolvedValueOnce([]),
     });
     const result = await runConversation(d, [userMessage]);
-    expect(d.executeHost).toHaveBeenCalledWith(call("c1", "host_facts_get"));
+    expect(d.executeHost).toHaveBeenCalledWith(call("c1", "host_facts_get"), undefined);
     expect(d.executeUi).not.toHaveBeenCalled();
     expect(result[1]).toEqual({
       role: "assistant",
@@ -127,18 +127,16 @@ describe("runConversation", () => {
     expect(result[2].content).toBe("error.ai.tool_unknown");
   });
 
-  it("captures executor failures as error results instead of crashing the loop", async () => {
+  it("fails closed for approval tools when no approval hook is wired", async () => {
     const d = deps({
-      executeHost: vi.fn(async () => {
-        throw { code: "ai.approval_required", message: "needs approval" };
-      }),
       streamRound: vi
         .fn()
         .mockResolvedValueOnce([call("c1", "shell_exec")])
         .mockResolvedValueOnce([]),
     });
     const result = await runConversation(d, [userMessage]);
-    expect(result[2].content).toBe("ai.approval_required");
+    expect(d.executeHost).not.toHaveBeenCalled();
+    expect(result[2].content).toBe("error.ai.approval_denied");
   });
 
   it("throws ai.loop_limit when tool rounds exceed the cap", async () => {
@@ -147,5 +145,52 @@ describe("runConversation", () => {
       streamRound: vi.fn(async () => [call("c1", "host_facts_get")]),
     });
     await expect(runConversation(d, [userMessage])).rejects.toMatchObject({ code: "ai.loop_limit" });
+  });
+
+  it("requests approval before host execution and passes the approval id", async () => {
+    const approve = vi.fn(async (c: ToolCall) => (c.name === "shell_exec" ? "approval-1" : null));
+    const executeHost = vi.fn(async (c: ToolCall, approvalId?: string) => outcome(c.id, approvalId ?? "none"));
+    const d = deps({
+      approve,
+      executeHost,
+      streamRound: vi
+        .fn()
+        .mockResolvedValueOnce([call("c1", "shell_exec"), call("c2", "host_facts_get")])
+        .mockResolvedValueOnce([]),
+    });
+    const result = await runConversation(d, [userMessage]);
+    expect(approve).toHaveBeenCalledTimes(1);
+    expect(approve).toHaveBeenCalledWith(call("c1", "shell_exec"));
+    expect(executeHost).toHaveBeenNthCalledWith(1, call("c1", "shell_exec"), "approval-1");
+    expect(executeHost).toHaveBeenNthCalledWith(2, call("c2", "host_facts_get"), undefined);
+    expect(result[2].content).toBe("approval-1");
+  });
+
+  it("backfills ai.approval_denied without executing when approval is refused", async () => {
+    const executeHost = vi.fn(async (c: ToolCall) => outcome(c.id, "ran"));
+    const d = deps({
+      approve: vi.fn(async () => null),
+      executeHost,
+      streamRound: vi
+        .fn()
+        .mockResolvedValueOnce([call("c1", "shell_exec")])
+        .mockResolvedValueOnce([]),
+    });
+    const result = await runConversation(d, [userMessage]);
+    expect(executeHost).not.toHaveBeenCalled();
+    expect(result[2].content).toBe("error.ai.approval_denied");
+  });
+
+  it("does not ask approval for read-only host tools", async () => {
+    const approve = vi.fn(async () => "unexpected");
+    const d = deps({
+      approve,
+      streamRound: vi
+        .fn()
+        .mockResolvedValueOnce([call("c1", "host_facts_get")])
+        .mockResolvedValueOnce([]),
+    });
+    await runConversation(d, [userMessage]);
+    expect(approve).not.toHaveBeenCalled();
   });
 });

@@ -16,8 +16,14 @@ export interface ConversationDeps {
   specs: ToolSpec[];
   /** 一轮对话；返回该轮模型请求的工具调用（文本增量由 UI 另行消费）。 */
   streamRound: (messages: ChatMessage[]) => Promise<ToolCall[]>;
-  executeHost: (call: ToolCall) => Promise<ToolOutcome>;
+  /** 宿主工具执行；审批类工具由 approve 返回的 approvalId 放行。 */
+  executeHost: (call: ToolCall, approvalId?: string) => Promise<ToolOutcome>;
   executeUi: (call: ToolCall, logicalName: string) => Promise<ToolOutcome>;
+  /**
+   * 审批钩子：只对 risk=approval 的宿主工具调用；返回后端签发的 approvalId，
+   * 拒绝 / 过期 / 失败返回 null（结果回填 ai.approval_denied，不执行）。
+   */
+  approve?: (call: ToolCall) => Promise<string | null>;
   context: { screen: boolean; snapshot: boolean };
   maxRounds?: number;
 }
@@ -26,6 +32,10 @@ export interface ConversationDeps {
 export function logicalToolName(specs: ToolSpec[], name: string): string | null {
   const spec = specs.find((entry) => entry.name === name || entry.name.replace(/\./g, "_") === name);
   return spec ? spec.name : null;
+}
+
+function approvalRisk(specs: ToolSpec[], logicalName: string): boolean {
+  return specs.find((entry) => entry.name === logicalName)?.risk === "approval";
 }
 
 function errorResult(callId: string, code: string): ToolOutcome {
@@ -63,12 +73,20 @@ export async function runConversation(
           result = errorResult(call.id, "error.ai.context_disabled");
         } else {
           try {
-            result =
-              toolSide(logical) === "ui"
-                ? await deps.executeUi(call, logical)
-                : await deps.executeHost(call);
+            if (toolSide(logical) === "ui") {
+              result = await deps.executeUi(call, logical);
+            } else {
+              let approvalId: string | undefined;
+              if (approvalRisk(deps.specs, logical)) {
+                const granted = deps.approve ? await deps.approve(call) : null;
+                if (!granted) throw { code: "ai.approval_denied", message: "approval was not granted" };
+                approvalId = granted;
+              }
+              result = await deps.executeHost(call, approvalId);
+            }
           } catch (error) {
-            result = errorResult(call.id, getErrorCode(error) ?? "internal.failed");
+            const code = getErrorCode(error) ?? "internal.failed";
+            result = errorResult(call.id, code.startsWith("error.") ? code : `error.${code}`);
           }
         }
       }

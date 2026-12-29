@@ -1,0 +1,209 @@
+import { createRenderEffect, createSignal, For, onCleanup, Show, type Component } from "solid-js";
+import { useI18n } from "../../lib/i18n";
+import { describeError } from "../../lib/ipc/errors";
+import {
+  aiChatStream,
+  aiToolExecute,
+  aiToolSpecs,
+  onAiStream,
+  onAiToolCall,
+  type ChatMessage,
+  type ToolCall,
+  type ToolSpec,
+} from "../../lib/ipc/ai";
+import { getCredential } from "../../lib/ipc/credentials";
+import { providersService } from "../../lib/ai/providers";
+import { runConversation } from "../../lib/ai/conversation";
+import { createApprovalCoordinator } from "../../lib/ai/approval-coordinator";
+import { useSettingsService } from "../../lib/settings/provider";
+import ApprovalCard from "./ApprovalCard";
+
+interface ChatPanelProps {
+  /** 当前 SSH 会话；未连接时 AI 仍可对话，但宿主工具不可用。 */
+  sessionId?: string;
+  hostname?: string;
+}
+
+interface UiMessage {
+  id: string;
+  role: "user" | "assistant" | "tool" | "error";
+  content: string;
+  toolName?: string;
+}
+
+/**
+ * AI 助手面板（SPEC-0006 §3.2）：流式对话 + 工具循环 + 审批卡。
+ * 审批凭据由 Rust 签发（ADR-0008），面板只展示与提交决议。
+ */
+const ChatPanel: Component<ChatPanelProps> = (props) => {
+  const { t, hasMessage } = useI18n();
+  const settingsService = useSettingsService();
+  const [messages, setMessages] = createSignal<UiMessage[]>([]);
+  const [draft, setDraft] = createSignal("");
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal<string | null>(null);
+  const [specs, setSpecs] = createSignal<ToolSpec[]>([]);
+  const [pendingApprovals, setPendingApprovals] = createSignal<ReturnType<typeof approvals.pending>>([]);
+  let activeRequestId: string | null = null;
+  let streamingMessageId: string | null = null;
+  let streamingText = "";
+
+  const approvals = createApprovalCoordinator({
+    specs: () => specs(),
+    settings: () => settingsService.settings().ai.approval,
+    hostOf: () => props.hostname ?? "",
+  });
+  approvals.subscribe(() => setPendingApprovals(approvals.pending()));
+
+  let unlistenStream: (() => void) | undefined;
+  createRenderEffect(() => 1, () => {
+    void onAiStream((chunk) => {
+      if (chunk.requestId !== activeRequestId) return;
+      if (!streamingMessageId) {
+        streamingMessageId = crypto.randomUUID();
+        streamingText = "";
+        setMessages((current) => [...current, { id: streamingMessageId!, role: "assistant", content: "" }]);
+      }
+      streamingText += chunk.delta;
+      const id = streamingMessageId;
+      const text = streamingText;
+      setMessages((current) => current.map((message) => (message.id === id ? { ...message, content: text } : message)));
+    }).then((fn) => {
+      unlistenStream = fn;
+    });
+    void aiToolSpecs().then(setSpecs, () => setSpecs([]));
+  });
+  onCleanup(() => unlistenStream?.());
+
+  const send = async () => {
+    const text = draft().trim();
+    if (!text || busy()) return;
+    setBusy(true);
+    setError(null);
+    setDraft("");
+    const history: ChatMessage[] = messages()
+      .filter((message) => message.role !== "error")
+      .map((message) => ({ role: message.role, content: message.content }));
+    history.push({ role: "user", content: text });
+    setMessages((current) => [...current, { id: crypto.randomUUID(), role: "user", content: text }]);
+    try {
+      const provider = (await providersService.list())[0];
+      if (!provider) throw new Error("ai.error.providerNotFound");
+      const apiKey = await getCredential(`ai:${provider.id}`);
+      if (!apiKey) throw new Error("ai.error.apiKeyRequired");
+      await runConversation(
+        {
+          specs: specs(),
+          context: {
+            screen: settingsService.settings().ai.context.screen,
+            snapshot: settingsService.settings().ai.context.snapshot,
+          },
+          streamRound: async (roundMessages) => {
+            const id = crypto.randomUUID();
+            activeRequestId = id;
+            const calls: ToolCall[] = [];
+            const unlisten = await onAiToolCall((event) => {
+              if (event.requestId === id) calls.push(event.call);
+            });
+            try {
+              await aiChatStream({
+                requestId: id,
+                protocol: provider.protocol,
+                baseUrl: provider.baseUrl,
+                model: provider.model,
+                apiKey,
+                messages: roundMessages,
+              });
+            } finally {
+              unlisten();
+            }
+            return calls;
+          },
+          approve: (call) => approvals.request(call),
+          executeHost: async (call, approvalId) => {
+            const outcome = await aiToolExecute(call, approvalId);
+            setMessages((current) => [
+              ...current,
+              { id: crypto.randomUUID(), role: "tool", content: outcome.output, toolName: call.name },
+            ]);
+            return outcome;
+          },
+          executeUi: async (call, logicalName) => {
+            const output = t("ai.tool.uiSide", { name: logicalName });
+            setMessages((current) => [
+              ...current,
+              { id: crypto.randomUUID(), role: "tool", content: output, toolName: logicalName },
+            ]);
+            return { callId: call.id, output, truncated: false, exitCode: null, durationMs: null };
+          },
+        },
+        history,
+      );
+    } catch (caught) {
+      setError(describeError(caught, t, hasMessage));
+    } finally {
+      setBusy(false);
+      activeRequestId = null;
+      streamingMessageId = null;
+      streamingText = "";
+    }
+  };
+
+  return (
+    <section class="ai-panel app-panel" data-testid="ai-panel" aria-label={t("ai.panel.title")}>
+      <header class="ai-panel-header">
+        <h3>{t("ai.panel.title")}</h3>
+        <Show when={props.hostname}>
+          <span class="ai-panel-host" data-testid="ai-panel-host">{props.hostname}</span>
+        </Show>
+      </header>
+      <div class="ai-messages" data-testid="ai-messages">
+        <For each={messages()}>
+          {(message) => (
+            <article class={`ai-message ai-message-${message.role}`} data-testid={message.role === "tool" ? "ai-tool-card" : `ai-message-${message.role}`}>
+              <Show when={message.toolName}>
+                <span class="ai-message-tool">{message.toolName}</span>
+              </Show>
+              <pre>{message.content}</pre>
+            </article>
+          )}
+        </For>
+        <Show when={messages().length === 0}>
+          <p class="ai-empty">{t("ai.panel.empty")}</p>
+        </Show>
+      </div>
+      <For each={pendingApprovals()}>
+        {(pending) => <ApprovalCard context={pending.context} onResolve={approvals.resolve} />}
+      </For>
+      <Show when={error()}>
+        <p class="ai-error" role="alert" data-testid="ai-error">{error()}</p>
+      </Show>
+      <form
+        class="ai-composer"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send();
+        }}
+      >
+        <textarea
+          data-testid="ai-input"
+          value={draft()}
+          placeholder={t("ai.panel.placeholder")}
+          rows={2}
+          onInput={(event) => setDraft(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              void send();
+            }
+          }}
+        />
+        <button type="submit" data-testid="ai-send" disabled={busy() || !draft().trim()}>
+          {t("ai.panel.send")}
+        </button>
+      </form>
+    </section>
+  );
+};
+
+export default ChatPanel;
