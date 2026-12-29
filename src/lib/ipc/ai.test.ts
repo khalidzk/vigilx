@@ -6,6 +6,8 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: listenMock }));
 
 import {
+  aiApprovalBegin,
+  aiApprovalResolve,
   aiChatStream,
   aiTestConnection,
   aiToolExecute,
@@ -67,9 +69,22 @@ describe("ai ipc", () => {
   it("executes a tool call with the call payload nested", async () => {
     invokeMock.mockResolvedValue({ callId: "call-1", output: "{}", truncated: false, exitCode: null, durationMs: null });
     const call = { id: "call-1", name: "monitor.snapshot", arguments: {} };
-    const outcome = await aiToolExecute(call);
-    expect(invokeMock).toHaveBeenCalledWith("ai_tool_execute", { call });
+    const outcome = await aiToolExecute(call, "approval-1");
+    expect(invokeMock).toHaveBeenCalledWith("ai_tool_execute", { call, approvalId: "approval-1" });
     expect(outcome.callId).toBe("call-1");
+  });
+
+  it("begins and resolves approvals through backend-issued tickets", async () => {
+    invokeMock.mockResolvedValue({ id: "approval-1", level: "change", status: "pending", hosts: ["web-1"], command: "uptime" });
+    const call = { id: "call-1", name: "shell.exec", arguments: { sessionId: "ssh-1", command: "uptime" } };
+    const ticket = await aiApprovalBegin(call, "change", ["web-1"]);
+    expect(invokeMock).toHaveBeenCalledWith("ai_approval_begin", { call, level: "change", hosts: ["web-1"] });
+    expect(ticket.status).toBe("pending");
+    invokeMock.mockResolvedValue(undefined);
+    await aiApprovalResolve({ id: ticket.id, approved: true, sessionAllowed: true });
+    expect(invokeMock).toHaveBeenCalledWith("ai_approval_resolve", {
+      decision: { id: "approval-1", approved: true, sessionAllowed: true },
+    });
   });
 
   it("subscribes to ai://tool-call and forwards the payload", async () => {

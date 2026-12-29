@@ -57,6 +57,8 @@ pub const CODE_AI_TIMEOUT: &str = "ai.timeout";
 pub const CODE_AI_TOOL_UNKNOWN: &str = "ai.tool_unknown";
 pub const CODE_AI_TOOL_ARGS_INVALID: &str = "ai.tool_args_invalid";
 pub const CODE_AI_APPROVAL_REQUIRED: &str = "ai.approval_required";
+pub const CODE_AI_APPROVAL_DENIED: &str = "ai.approval_denied";
+pub const CODE_AI_APPROVAL_INVALID: &str = "ai.approval_invalid";
 pub const CODE_AI_TOOL_UI_SIDE: &str = "ai.tool_ui_side";
 
 impl VigilxError {

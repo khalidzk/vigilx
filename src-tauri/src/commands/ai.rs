@@ -2,6 +2,7 @@
 use tauri::{AppHandle, Emitter, State};
 use vigilx_core::error::VigilxError;
 
+use crate::ai::approval::{ApprovalGate, ApprovalLevel, ApprovalPermit, ApprovalTicket};
 use crate::ai::chat::{stream_chat, ChatRequest, ChatStreamChunk, ToolCallEvent};
 use crate::ai::provider::{list_models, AiProtocol};
 use crate::ai::tools::{
@@ -13,6 +14,16 @@ use crate::ssh_sessions::SshSessions;
 use vigilx_core::error::{CODE_AI_APPROVAL_REQUIRED, CODE_AI_TOOL_UI_SIDE, CODE_INTERNAL};
 
 use super::facts::FactsCache;
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ApprovalDecisionInput {
+    pub id: String,
+    pub approved: bool,
+    #[serde(default)]
+    pub session_allowed: bool,
+    pub confirmation: Option<String>,
+}
 
 /// 测试连接 = 拉模型列表；密钥仅作 header 瞬态使用（同 connect_ssh.secret 模式）。
 #[tauri::command]
@@ -89,16 +100,70 @@ pub fn ai_tool_specs() -> Vec<ToolSpec> {
     tool_specs()
 }
 
-/// 执行一次已校验的工具调用；审批类在 S4 接线前 fail closed。
+/// 创建审批记录（后端签发凭据）；pending 时前端展示审批卡。
+#[tauri::command]
+pub fn ai_approval_begin(
+    gate: State<'_, ApprovalGate>,
+    call: ToolCall,
+    level: ApprovalLevel,
+    hosts: Vec<String>,
+) -> Result<ApprovalTicket, VigilxError> {
+    gate.begin(call, level, hosts)
+}
+
+/// 记录审批决议并写审计；危险级必须输入唯一主机名。
+#[tauri::command]
+pub fn ai_approval_resolve(
+    app: AppHandle,
+    sessions: State<'_, SshSessions>,
+    gate: State<'_, ApprovalGate>,
+    decision: ApprovalDecisionInput,
+) -> Result<(), VigilxError> {
+    let decision = gate.resolve(
+        &decision.id,
+        decision.approved,
+        decision.session_allowed,
+        decision.confirmation.as_deref(),
+    )?;
+    crate::audit::record(
+        &app,
+        &sessions.audit,
+        "ai_approval",
+        // 审批是跨会话概念，hosts 列在 detail 中；sessionId 无对应值时留空。
+        "",
+        serde_json::json!({
+            "approvalId": decision.id,
+            "level": ApprovalGate::level_name(decision.level),
+            "hosts": decision.hosts,
+            "approved": decision.approved,
+            "sessionAllowed": decision.session_allowed,
+            "command": crate::audit::redact_command_for_audit(&decision.command.unwrap_or_default()),
+        }),
+    );
+    Ok(())
+}
+
+/// 执行一次已校验的工具调用；审批类必须带后端签发且完全匹配的凭据。
 #[tauri::command]
 pub async fn ai_tool_execute(
     app: AppHandle,
     sessions: State<'_, SshSessions>,
     facts: State<'_, FactsCache>,
+    gate: State<'_, ApprovalGate>,
     call: ToolCall,
+    approval_id: Option<String>,
 ) -> Result<ToolOutcome, VigilxError> {
     let invocation = parse_tool_call(&call)?;
-    run_tool(&call.id, &invocation, &sessions, &facts, Some(&app)).await
+    let permit = gate.authorize(&call, approval_id.as_deref())?;
+    run_tool(
+        &call.id,
+        &invocation,
+        &sessions,
+        &facts,
+        Some(&app),
+        Some(&permit),
+    )
+    .await
 }
 
 /// 工具执行核心；app=None 仅供单测（审计仍 append，失败置 unhealthy）。
@@ -108,13 +173,121 @@ pub async fn run_tool(
     sessions: &SshSessions,
     facts: &FactsCache,
     app: Option<&AppHandle>,
+    permit: Option<&ApprovalPermit>,
 ) -> Result<ToolOutcome, VigilxError> {
     match invocation {
-        ToolInvocation::ShellExec { .. } | ToolInvocation::SftpWrite { .. } => {
-            Err(VigilxError::coded(
-                CODE_AI_APPROVAL_REQUIRED,
-                "tool requires approval before execution",
-            ))
+        ToolInvocation::ShellExec {
+            session_id,
+            command,
+        } => {
+            let permit = permit.ok_or_else(|| {
+                VigilxError::coded(
+                    CODE_AI_APPROVAL_REQUIRED,
+                    "tool requires approval before execution",
+                )
+            })?;
+            let session = sessions.registry.session(session_id).await?;
+            let started = std::time::Instant::now();
+            let exec_result = session.lock().await.exec(command).await;
+            match exec_result {
+                Ok(output) => {
+                    audit(
+                        sessions,
+                        app,
+                        "command_exec",
+                        session_id,
+                        with_approval(
+                            crate::audit::exec_audit_detail(
+                                command,
+                                output.exit_code,
+                                output.duration_ms,
+                                None,
+                            ),
+                            &permit.id,
+                        ),
+                    );
+                    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+                    let stderr = String::from_utf8_lossy(&output.stderr);
+                    if !stderr.is_empty() {
+                        text.push_str("\n[stderr]\n");
+                        text.push_str(&stderr);
+                    }
+                    let (output_text, truncated) = truncate_output(&text, OUTPUT_CHAR_LIMIT);
+                    Ok(ToolOutcome {
+                        call_id: call_id.to_string(),
+                        output: output_text,
+                        truncated,
+                        exit_code: output.exit_code,
+                        duration_ms: Some(output.duration_ms),
+                    })
+                }
+                Err(error) => {
+                    audit(
+                        sessions,
+                        app,
+                        "command_exec",
+                        session_id,
+                        with_approval(
+                            crate::audit::exec_audit_detail(
+                                command,
+                                None,
+                                started.elapsed().as_millis() as u64,
+                                Some(error.code()),
+                            ),
+                            &permit.id,
+                        ),
+                    );
+                    Err(error)
+                }
+            }
+        }
+        ToolInvocation::SftpWrite {
+            sftp_id,
+            path,
+            content,
+        } => {
+            let permit = permit.ok_or_else(|| {
+                VigilxError::coded(
+                    CODE_AI_APPROVAL_REQUIRED,
+                    "tool requires approval before execution",
+                )
+            })?;
+            let handle = sessions.registry.sftp(*sftp_id).await?;
+            let write_result = handle.client.write_file(path, content.as_bytes()).await;
+            match write_result {
+                Ok(()) => {
+                    audit(
+                        sessions,
+                        app,
+                        "file_write",
+                        &handle.session_id,
+                        with_approval(
+                            serde_json::json!({"path": path, "bytes": content.len(), "status": "ok"}),
+                            &permit.id,
+                        ),
+                    );
+                    Ok(ToolOutcome {
+                        call_id: call_id.to_string(),
+                        output: format!("{{\"written\":{}}}", content.len()),
+                        truncated: false,
+                        exit_code: None,
+                        duration_ms: None,
+                    })
+                }
+                Err(error) => {
+                    audit(
+                        sessions,
+                        app,
+                        "file_write",
+                        &handle.session_id,
+                        with_approval(
+                            serde_json::json!({"path": path, "status": "error", "error": error.code()}),
+                            &permit.id,
+                        ),
+                    );
+                    Err(error)
+                }
+            }
         }
         ToolInvocation::ScreenRead { .. } | ToolInvocation::HostsSelect { .. } => Err(
             VigilxError::coded(CODE_AI_TOOL_UI_SIDE, "tool executes in the UI layer"),
@@ -255,6 +428,16 @@ fn audit(
     }
 }
 
+fn with_approval(mut detail: serde_json::Value, approval_id: &str) -> serde_json::Value {
+    if let Some(object) = detail.as_object_mut() {
+        object.insert(
+            "approvalId".into(),
+            serde_json::Value::String(approval_id.to_string()),
+        );
+    }
+    detail
+}
+
 #[cfg(test)]
 mod tests {
     use super::run_tool;
@@ -299,7 +482,7 @@ mod tests {
                 content: "x".into(),
             },
         ] {
-            let error = run_tool("call-1", &invocation, &sessions, &facts, None)
+            let error = run_tool("call-1", &invocation, &sessions, &facts, None, None)
                 .await
                 .unwrap_err();
             assert_eq!(error.code(), CODE_AI_APPROVAL_REQUIRED);
@@ -317,7 +500,7 @@ mod tests {
             },
             ToolInvocation::HostsSelect { query: None },
         ] {
-            let error = run_tool("call-1", &invocation, &sessions, &facts, None)
+            let error = run_tool("call-1", &invocation, &sessions, &facts, None, None)
                 .await
                 .unwrap_err();
             assert_eq!(error.code(), CODE_AI_TOOL_UI_SIDE);
@@ -335,6 +518,7 @@ mod tests {
             },
             &sessions,
             &facts,
+            None,
             None,
         )
         .await
@@ -359,6 +543,7 @@ mod tests {
             &sessions,
             &facts,
             None,
+            None,
         )
         .await
         .unwrap();
@@ -382,6 +567,7 @@ mod tests {
             &sessions,
             &facts,
             None,
+            None,
         )
         .await
         .unwrap_err();
@@ -401,6 +587,7 @@ mod tests {
             },
             &sessions,
             &facts,
+            None,
             None,
         )
         .await
