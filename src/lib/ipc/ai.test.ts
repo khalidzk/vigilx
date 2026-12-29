@@ -5,7 +5,14 @@ const listenMock = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: listenMock }));
 
-import { aiChatStream, aiTestConnection, aiToolExecute, aiToolSpecs, onAiStream } from "./ai";
+import {
+  aiChatStream,
+  aiTestConnection,
+  aiToolExecute,
+  aiToolSpecs,
+  onAiStream,
+  onAiToolCall,
+} from "./ai";
 
 describe("ai ipc", () => {
   beforeEach(() => {
@@ -63,5 +70,20 @@ describe("ai ipc", () => {
     const outcome = await aiToolExecute(call);
     expect(invokeMock).toHaveBeenCalledWith("ai_tool_execute", { call });
     expect(outcome.callId).toBe("call-1");
+  });
+
+  it("subscribes to ai://tool-call and forwards the payload", async () => {
+    let captured: ((event: { payload: unknown }) => void) | undefined;
+    listenMock.mockImplementation((_name: string, handler: typeof captured) => {
+      captured = handler;
+      return () => undefined;
+    });
+    const seen: unknown[] = [];
+    await onAiToolCall((event) => seen.push(event));
+    expect(listenMock).toHaveBeenCalledWith("ai://tool-call", expect.any(Function));
+    captured?.({ payload: { requestId: "r1", call: { id: "call_1", name: "host_facts_get", arguments: { sessionId: "ssh-1" } } } });
+    expect(seen).toEqual([
+      { requestId: "r1", call: { id: "call_1", name: "host_facts_get", arguments: { sessionId: "ssh-1" } } },
+    ]);
   });
 });

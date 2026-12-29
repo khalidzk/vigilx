@@ -28,7 +28,7 @@ pub struct ToolSpec {
 }
 
 /// AI 返回的一次工具调用；arguments 必须通过 schema 校验才执行。
-#[derive(Clone, Debug, PartialEq, Deserialize, TS)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export, export_to = "../../src/lib/ipc/bindings/")]
 pub struct ToolCall {

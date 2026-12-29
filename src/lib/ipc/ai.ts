@@ -4,11 +4,22 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { ChatMessage } from "./bindings/ChatMessage";
 import type { ChatRequest } from "./bindings/ChatRequest";
 import type { ChatStreamChunk } from "./bindings/ChatStreamChunk";
+import type { AssistantToolCall } from "./bindings/AssistantToolCall";
+import type { ToolCallEvent } from "./bindings/ToolCallEvent";
 import type { ToolCall } from "./bindings/ToolCall";
 import type { ToolOutcome } from "./bindings/ToolOutcome";
 import type { ToolSpec } from "./bindings/ToolSpec";
 
-export type { ChatMessage, ChatRequest, ChatStreamChunk, ToolCall, ToolOutcome, ToolSpec };
+export type {
+  AssistantToolCall,
+  ChatMessage,
+  ChatRequest,
+  ChatStreamChunk,
+  ToolCall,
+  ToolCallEvent,
+  ToolOutcome,
+  ToolSpec,
+};
 
 /** 测试连接 = 拉模型列表；密钥瞬态传入 Rust，不落盘（ADR-0007）。 */
 export function aiTestConnection(protocol: AiProtocol, baseUrl: string, apiKey: string): Promise<string[]> {
@@ -23,6 +34,11 @@ export function aiChatStream(request: ChatRequest): Promise<void> {
 /** 订阅流式增量（按 requestId 过滤由调用方负责）。 */
 export function onAiStream(handler: (chunk: ChatStreamChunk) => void): Promise<UnlistenFn> {
   return listen<ChatStreamChunk>("ai://stream", (event) => handler(event.payload));
+}
+
+/** 订阅工具调用事件（name 为 wire 名，消费方经注册表归一）。 */
+export function onAiToolCall(handler: (event: ToolCallEvent) => void): Promise<UnlistenFn> {
+  return listen<ToolCallEvent>("ai://tool-call", (event) => handler(event.payload));
 }
 
 /** 工具注册表（Rust 单一事实来源）；UI 渲染与供应商 tools 参数都用它。 */

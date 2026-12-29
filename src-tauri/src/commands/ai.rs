@@ -2,7 +2,7 @@
 use tauri::{AppHandle, Emitter, State};
 use vigilx_core::error::VigilxError;
 
-use crate::ai::chat::{stream_chat, ChatRequest, ChatStreamChunk};
+use crate::ai::chat::{stream_chat, ChatRequest, ChatStreamChunk, ToolCallEvent};
 use crate::ai::provider::{list_models, AiProtocol};
 use crate::ai::tools::{
     parse_tool_call, tail_command, tool_specs, truncate_output, ToolCall, ToolInvocation,
@@ -44,6 +44,8 @@ pub async fn ai_chat_stream(
 ) -> Result<(), VigilxError> {
     let parsed = AiProtocol::parse(&request.protocol)?;
     let request_id = request.request_id.clone();
+    let tool_request_id = request.request_id.clone();
+    let tool_app = app.clone();
     let result = stream_chat(
         parsed,
         &request.base_url,
@@ -57,6 +59,15 @@ pub async fn ai_chat_stream(
                     request_id: request_id.clone(),
                     delta: delta.to_string(),
                     done,
+                },
+            );
+        },
+        move |call| {
+            let _ = tool_app.emit(
+                "ai://tool-call",
+                ToolCallEvent {
+                    request_id: tool_request_id.clone(),
+                    call,
                 },
             );
         },
