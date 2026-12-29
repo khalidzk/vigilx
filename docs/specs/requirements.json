@@ -5,7 +5,7 @@
   "releases": [
     { "milestone": "M0", "status": "released", "notes": "Windows 桌面验证；Edge 自动出版本，不做 Stable 晋升", "line": "0.0" },
     { "milestone": "M1", "status": "in_progress", "notes": "工作台 P0；Edge Pre-release，M1 验收后晋升 Stable", "line": "0.1" },
-    { "milestone": "M2", "status": "planned", "notes": "AI / RDP / 同步 P1", "line": "0.2" },
+    { "milestone": "M2", "status": "in_progress", "notes": "AI 主线优先 → S3 同步 → RDP（spike 后）→ 平台增强；spec 0006–0009 已批准（2026-12-29）", "line": "0.2" },
     { "milestone": "M3", "status": "planned", "notes": "移动端；PRD 条目待补", "line": "0.3" },
     { "milestone": "M4", "status": "planned", "notes": "编排 / 告警 P2", "line": "0.4" },
     { "milestone": "M4", "status": "planned", "notes": "稳定承诺行：M4 验收 + 安全评审通过后晋升", "line": "1.0" }
