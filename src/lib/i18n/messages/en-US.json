@@ -65,6 +65,7 @@
   "hosts.imported": "Imported {imported} host(s), skipped {skipped}",
   "hosts.loadFailed": "Failed to load hosts",
   "hosts.saveFailed": "Save failed. Please retry.",
+  "hosts.deleteFailed": "Delete failed: credential could not be removed from the system keyring; host kept.",
   "hosts.reconnect.confirm": "{name} disconnected. Reconnecting creates a new session; the current terminal context will not be restored exactly. Continue?",
   "hosts.reconnect": "Reconnect",
   "workbench.hostPanel": "Host panel",

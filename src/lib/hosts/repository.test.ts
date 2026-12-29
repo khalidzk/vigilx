@@ -140,7 +140,8 @@ describe("hosts repository", () => {
     const repo = createHostsRepository(async () => db, credentials);
     const result = await repo.clearAllCredentials();
     expect(result).toEqual({ deleted: 2, failed: [] });
-    expect(vi.mocked(credentials.delete).mock.calls.map((call) => call[0])).toEqual(["h1", "h2"]);
+    // 对每个 host.id 幂等删除（含 agent 主机），连孤儿一并清；只有带引用的计数并清引用。
+    expect(vi.mocked(credentials.delete).mock.calls.map((call) => call[0])).toEqual(["h1", "h2", "h3"]);
     expect(vi.mocked(db.clearCredentialRef).mock.calls.map((call) => call[0])).toEqual(["h1", "h2"]);
   });
 
@@ -164,13 +165,42 @@ describe("hosts repository", () => {
     expect(db.clearCredentialRef).toHaveBeenCalledWith("h1");
   });
 
-  it("is a no-op when no host holds a credential reference", async () => {
+  it("still idempotently clears orphan keyring entries for hosts without a reference", async () => {
     const db = fakeDatabase();
     db.listHosts = vi.fn(async () => [host({ authKind: "agent", credentialRef: null })]);
-    const credentials = { set: vi.fn(), get: vi.fn(), delete: vi.fn() };
+    const credentials = { set: vi.fn(), get: vi.fn(), delete: vi.fn(async (_key: string) => undefined) };
     const repo = createHostsRepository(async () => db, credentials);
     expect(await repo.clearAllCredentials()).toEqual({ deleted: 0, failed: [] });
-    expect(credentials.delete).not.toHaveBeenCalled();
+    // 切 agent 遗留的孤儿凭据也要被幂等清除，但不计入"已清除引用"数。
+    expect(credentials.delete).toHaveBeenCalledWith("host-1");
     expect(db.clearCredentialRef).not.toHaveBeenCalled();
+  });
+
+  it("updateHost switching to agent deletes the old keyring credential (no orphan)", async () => {
+    const db = fakeDatabase();
+    const credentials = {
+      set: vi.fn(async () => undefined),
+      get: vi.fn(async () => null),
+      delete: vi.fn(async (_key: string) => undefined),
+    };
+    const repo = createHostsRepository(async () => db, credentials);
+    const record = host({ id: "h1", credentialRef: "h1" });
+    await repo.updateHost({ ...record, authKind: "agent" }, null);
+    expect(credentials.delete).toHaveBeenCalledWith("h1");
+    expect(db.updateHost).toHaveBeenCalledWith(expect.objectContaining({ credentialRef: null }));
+  });
+
+  it("deleteHost keeps the row when the keyring deletion fails (no unreachable orphan)", async () => {
+    const db = fakeDatabase();
+    const credentials = {
+      set: vi.fn(),
+      get: vi.fn(),
+      delete: vi.fn(async () => {
+        throw new Error("keyring locked");
+      }),
+    };
+    const repo = createHostsRepository(async () => db, credentials);
+    await expect(repo.deleteHost(host({ credentialRef: "h1" }))).rejects.toThrow("keyring locked");
+    expect(db.deleteHost).not.toHaveBeenCalled();
   });
 });

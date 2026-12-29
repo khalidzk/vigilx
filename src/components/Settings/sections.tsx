@@ -143,6 +143,8 @@ export const GeneralSection: Component = () => {
           }
         >
           <div class="settings-clear-confirm" data-testid="clear-credentials-confirm-row">
+            <span class="settings-clear-warning" role="alert">{t("settings.general.clearCredentialsConfirm")}</span>
+            <div class="settings-clear-actions">
             <button
               type="button"
               class="settings-mini-btn"
@@ -171,6 +173,7 @@ export const GeneralSection: Component = () => {
             >
               {t("settings.general.clearCredentialsButton")}
             </button>
+            </div>
           </div>
         </Show>
       </SettingsRow>

@@ -65,6 +65,7 @@
   "hosts.imported": "已导入 {imported} 台主机，跳过 {skipped} 条",
   "hosts.loadFailed": "主机列表加载失败",
   "hosts.saveFailed": "保存失败，请重试。",
+  "hosts.deleteFailed": "删除失败：凭据未能从系统钥匙串移除，主机已保留。",
   "hosts.reconnect.confirm": "{name} 连接已断开。重连会建立新连接，当前终端上下文不会原样恢复。继续？",
   "hosts.reconnect": "重连",
   "workbench.hostPanel": "主机面板",

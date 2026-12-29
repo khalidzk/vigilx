@@ -95,6 +95,8 @@ describe("settings sections", () => {
     fireEvent.click(getByTestId("clear-credentials"));
     await vi.waitFor(() => expect(queryByTestId("clear-credentials-cancel")).toBeTruthy());
     expect(clearAll).not.toHaveBeenCalled();
+    // 确认步骤必须展示后果文案（不可撤销 / 主机将无法连接）。
+    expect(getByTestId("clear-credentials-confirm-row").textContent).toContain("无法连接");
 
     fireEvent.click(getByTestId("clear-credentials-cancel"));
     expect(clearAll).not.toHaveBeenCalled();
