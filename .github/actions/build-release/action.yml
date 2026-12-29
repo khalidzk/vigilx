@@ -30,6 +30,10 @@ inputs:
   artifact-name:
     description: actions/upload-artifact name
     required: true
+  updater-arch:
+    description: Rename macOS updater tar.gz to VigilX_<version>_<arch>.app.tar.gz (empty = no rename)
+    required: false
+    default: ""
   artifact-paths:
     description: Multiline paths uploaded as artifact (installers + .sig)
     required: true
@@ -100,6 +104,24 @@ runs:
         args=""
         if [ "$SIZE_ENFORCE" = "true" ]; then args="--enforce"; fi
         node scripts/ci/check-size.mjs --platform "$PLATFORM" --budget-mb "$BUDGET" --dir "$DIR" $args
+    # macOS 更新包原名 VigilX.app.tar.gz（无版本/架构，bundler 源码约束），双矩阵同名互覆。
+    # 上传前重命名（Review 2026-12-29 阻塞 2），供 release-artifacts 的 _<arch>.app.tar.gz 契约匹配。
+    - name: Rename macOS updater artifact（VigilX.app.tar.gz → VigilX_<version>_<arch>.app.tar.gz）
+      if: runner.os == 'macOS' && inputs.updater-arch != ''
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        ARCH: ${{ inputs.updater-arch }}
+        DIR: ${{ inputs.bundle-dir }}
+      run: |
+        set -euo pipefail
+        src="$DIR/macos/VigilX.app.tar.gz"
+        [ -f "$src" ] || { echo "::error::macOS 更新包不存在：$src"; exit 1; }
+        [ -f "$src.sig" ] || { echo "::error::macOS 更新签名不存在：$src.sig"; exit 1; }
+        dst="$DIR/macos/VigilX_${VERSION}_${ARCH}.app.tar.gz"
+        mv "$src" "$dst"
+        mv "$src.sig" "$dst.sig"
+        echo "renamed updater artifacts: $dst(.sig)"
     - name: Upload artifact
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:

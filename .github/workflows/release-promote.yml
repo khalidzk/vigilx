@@ -103,7 +103,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          gh release download "$TAG" -D dist -p '*-setup.exe' -p '*.app.tar.gz' -p '*.AppImage.tar.gz' -p '*.sig'
+          gh release download "$TAG" -D dist -p '*-setup.exe' -p '*.app.tar.gz' -p '*.AppImage' -p '*.AppImage.sig' -p '*.sig'
           node scripts/ci/release-artifacts.mjs --dir dist --out artifacts.json
           node scripts/ci/release-channels.mjs --version "$VERSION" --tag "$TAG" --repo "$GITHUB_REPOSITORY" --notes "VigilX $TAG" --artifacts artifacts.json --out stable.json
           gh auth setup-git

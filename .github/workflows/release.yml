@@ -71,6 +71,7 @@ jobs:
             args: "--target aarch64-apple-darwin --bundles dmg,app"
             bundle-dir: src-tauri/target/aarch64-apple-darwin/release/bundle
             size-platform: macos
+            updater-arch: aarch64
             artifact-paths: |
               src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
               src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz
@@ -84,8 +85,7 @@ jobs:
             artifact-paths: |
               src-tauri/target/release/bundle/deb/*.deb
               src-tauri/target/release/bundle/appimage/*.AppImage
-              src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz
-              src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz.sig
+              src-tauri/target/release/bundle/appimage/*.AppImage.sig
           - name: Windows (x64)
             os: windows-latest
             rust-targets: ""
@@ -112,6 +112,7 @@ jobs:
           size-platform: ${{ matrix.size-platform }}
           artifact-name: bundle-${{ matrix.size-platform }}
           artifact-paths: ${{ matrix.artifact-paths }}
+          updater-arch: ${{ matrix.updater-arch }}
           release-tag: ${{ inputs.tag }}
 
   checksums:

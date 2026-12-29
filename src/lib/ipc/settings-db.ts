@@ -1,4 +1,5 @@
 import type { SqlExecutor } from "./hosts-db";
+import { vigilxDatabase } from "./sqlite";
 
 /** 必须与 `src-tauri/src/storage.rs` 的 DATABASE_URL 一致。 */
 export const SETTINGS_DATABASE_URL = "sqlite:vigilx.db";
@@ -37,16 +38,7 @@ export function createSettingsDatabase(executor: SqlExecutor): SettingsDatabase 
 
 export type SettingsDatabaseHandle = ReturnType<typeof createSettingsDatabase>;
 
-let executorPromise: Promise<SqlExecutor> | null = null;
-
-/** 生产入口：动态加载 tauri-plugin-sql（懒加载，浏览器 E2E / 测试中可 mock）。 */
+/** 生产入口：共享 SQLite 连接池（WAL + busy_timeout）；浏览器 E2E / 测试由 alias 替换整个模块。 */
 export async function settingsDatabase(): Promise<SettingsDatabaseHandle> {
-  executorPromise ??= (async () => {
-    const { default: Database } = await import("@tauri-apps/plugin-sql");
-    return (await Database.load(SETTINGS_DATABASE_URL)) as unknown as SqlExecutor;
-  })().catch((error: unknown) => {
-    executorPromise = null;
-    throw error;
-  });
-  return createSettingsDatabase(await executorPromise);
+  return createSettingsDatabase(await vigilxDatabase());
 }

@@ -67,7 +67,7 @@ M1 验收后走 `release-promote.yml` 晋升 Stable（ADR-0003）。
 ### 3.7 平台收尾（S6，M0 遗留）
 
 - macOS 双矩阵：`macos-latest`（arm64）+ `macos-15-intel`（x86_64），timeout ≥ 45min。
-- Linux 更新器产物：调研并落地 `AppImage.tar.gz` + `.sig`（`daily.json` 多平台）。
+- Linux 更新器产物：调研结论（2026-12-29，Tauri v2 / tauri-bundler 2.9.3 `appimage.rs`）：更新包 = AppImage 本体 + `.AppImage.sig`（v1 的 `.tar.gz` 格式不再生成）。macOS 更新包原名 `VigilX.app.tar.gz` 无架构，双矩阵在 build-release 上传前重命名为 `VigilX_<版本>_<arch>.app.tar.gz`；Edge/release 矩阵按此产物启用 Linux 更新条目并补齐 macOS 双架构（artifact 名分架构，避免 upload-artifact v4 不可变冲突）。
 - Edge 路径守卫：维护者已确认采用策略 A（2026-12-28）——docs / CI-only 变更不跳过发版，main 每次 CI 全绿合入都产生 Edge 版本；保持通道文件与代码同步，不为路径白名单引入漏发风险。
 - 性能补测：1 监控会话内存、真冷启动；多会话内存基线（≤ 6 窗格目标在 M2，先建基线）。
 - keyring 卸载评估：维护者已确认采用方案 B（2026-12-28）——不加卸载 hook，避免覆盖安装/升级误删凭据；后续独立小 PR 在设置中心提供"清除全部凭据"（确认对话框 + 删除 keyring 条目 + 清空 SQLite 引用），作为独立排期项。
