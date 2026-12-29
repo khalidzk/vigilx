@@ -20,6 +20,8 @@ import { runConversation } from "../../lib/ai/conversation";
 import { runMatrix, type MatrixResult, type MatrixTarget } from "../../lib/ai/matrix";
 import { createApprovalCoordinator } from "../../lib/ai/approval-coordinator";
 import { redactForProvider } from "../../lib/ai/redact";
+import { createSkillsService, skillsSystemFragment } from "../../lib/ai/skills";
+import { buildContextExport, type ExportApproval } from "../../lib/ai/export";
 import { useSettingsService } from "../../lib/settings/provider";
 import ApprovalCard from "./ApprovalCard";
 
@@ -53,6 +55,8 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
   const [selectedHostIds, setSelectedHostIds] = createSignal<Set<string>>(new Set());
   const [matrixResults, setMatrixResults] = createSignal<MatrixResult[]>([]);
   const [matrixBusy, setMatrixBusy] = createSignal(false);
+  const [approvalLog, setApprovalLog] = createSignal<ExportApproval[]>([]);
+  const skillsService = createSkillsService();
   let activeRequestId: string | null = null;
   let streamingMessageId: string | null = null;
   let streamingText = "";
@@ -63,6 +67,37 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
     hostOf: () => props.hostname ?? "",
   });
   approvals.subscribe(() => setPendingApprovals(approvals.pending()));
+
+  const resolveApproval = (id: string, decision: Parameters<typeof approvals.resolve>[1]) => {
+    const pending = approvals.pending().find((entry) => entry.context.id === id);
+    if (pending) {
+      setApprovalLog((current) => [
+        ...current,
+        {
+          id,
+          level: pending.context.level,
+          hosts: pending.context.hosts,
+          command: pending.context.command,
+          approved: decision.approved,
+        },
+      ]);
+    }
+    approvals.resolve(id, decision);
+  };
+
+  const exportContext = () => {
+    const text = buildContextExport(
+      { messages: messages(), approvals: approvalLog(), errors: error() ? [error()!] : [] },
+      settingsService.settings().ai.redaction,
+    );
+    const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `vigilx-ai-context-${new Date().toISOString().slice(0, 10)}.md`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
 
   let unlistenStream: (() => void) | undefined;
   createRenderEffect(() => 1, () => {
@@ -116,10 +151,18 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
               if (event.requestId === id) calls.push(event.call);
             });
             const rules = settingsService.settings().ai.redaction;
+            const enabledSkills = await skillsService.enabledSkills();
+            const fragment = skillsSystemFragment(enabledSkills);
             const outbound = roundMessages.map((message) => ({
               ...message,
               content: redactForProvider(message.content, rules),
             }));
+            if (fragment) {
+              const existing = outbound.findIndex((message) => message.role === "system");
+              const systemMessage = { role: "system" as const, content: redactForProvider(fragment, rules) };
+              if (existing >= 0) outbound[existing] = systemMessage;
+              else outbound.unshift(systemMessage);
+            }
             try {
               await aiChatStream({
                 requestId: id,
@@ -211,9 +254,17 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
     <section class="ai-panel app-panel" data-testid="ai-panel" aria-label={t("ai.panel.title")}>
       <header class="ai-panel-header">
         <h3>{t("ai.panel.title")}</h3>
-        <Show when={props.hostname}>
-          <span class="ai-panel-host" data-testid="ai-panel-host">{props.hostname}</span>
-        </Show>
+        <div class="ai-panel-header-right">
+          <Show when={props.hostname}>
+            <span class="ai-panel-host" data-testid="ai-panel-host">{props.hostname}</span>
+          </Show>
+          <details class="ai-export-menu" data-testid="ai-export-menu">
+            <summary aria-label={t("ai.export.title")}>⋯</summary>
+            <button type="button" data-testid="ai-export-button" onClick={exportContext}>
+              {t("ai.export.button")}
+            </button>
+          </details>
+        </div>
       </header>
       <div class="ai-messages" data-testid="ai-messages">
         <For each={messages()}>
@@ -231,7 +282,7 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
         </Show>
       </div>
       <For each={pendingApprovals()}>
-        {(pending) => <ApprovalCard context={pending.context} onResolve={approvals.resolve} />}
+        {(pending) => <ApprovalCard context={pending.context} onResolve={resolveApproval} />}
       </For>
       <Show when={hosts().length > 0}>
         <details class="ai-target-picker" data-testid="ai-target-picker">

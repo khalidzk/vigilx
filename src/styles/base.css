@@ -1866,3 +1866,166 @@ textarea:focus-visible,
 .ai-matrix-success td:first-child { color: var(--status-success); }
 .ai-matrix-denied td:first-child { color: var(--status-warn); }
 .ai-matrix-error td:first-child { color: var(--status-danger); }
+
+/* ---- Skills 管理（PRD-AI-008） ---- */
+.skills-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.skills-item {
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel2);
+}
+
+.skills-item label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.skills-item p {
+  margin: var(--space-1) 0 0;
+}
+
+.skills-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.skills-actions button,
+.skills-editor footer button,
+.skills-import button {
+  font: inherit;
+  font-size: 12px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.skills-actions button:disabled,
+.skills-editor footer button:disabled,
+.skills-import button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.skills-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel2);
+}
+
+.skills-editor label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.skills-editor input,
+.skills-editor textarea,
+.skills-import textarea {
+  font: inherit;
+  font-size: 12px;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+}
+
+.skills-editor textarea,
+.skills-import textarea {
+  font-family: var(--font-mono);
+  resize: vertical;
+}
+
+.skills-editor footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.skills-import {
+  margin-top: var(--space-2);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.skills-import summary {
+  cursor: pointer;
+}
+
+.skills-import textarea {
+  width: 100%;
+  margin: var(--space-2) 0;
+}
+
+.skills-import button {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--surface-0);
+}
+
+.ai-panel-header-right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ai-export-menu {
+  position: relative;
+  font-size: 12px;
+}
+
+.ai-export-menu summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 0 var(--space-1);
+  color: var(--text-muted);
+  border-radius: var(--radius-sm);
+}
+
+.ai-export-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.ai-export-menu[open] summary {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.ai-export-menu button {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--space-1));
+  z-index: 10;
+  white-space: nowrap;
+  font: inherit;
+  font-size: 12px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-float);
+  cursor: pointer;
+}

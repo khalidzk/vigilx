@@ -244,12 +244,16 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let handle = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
+            // 测试服务端在高并发下可能遇到对端先关连接（客户端超时 / RST）；
+            // 这里不 panic，让客户端侧的错误码断言成为唯一判定依据。
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return String::new();
+            };
             let mut buffer = vec![0u8; 8192];
-            let read = socket.read(&mut buffer).await.unwrap();
+            let read = socket.read(&mut buffer).await.unwrap_or(0);
             let request = String::from_utf8_lossy(&buffer[..read]).to_string();
-            socket.write_all(response.as_bytes()).await.unwrap();
-            socket.flush().await.unwrap();
+            let _ = socket.write_all(response.as_bytes()).await;
+            let _ = socket.flush().await;
             request
         });
         (format!("http://{addr}"), handle)

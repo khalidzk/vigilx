@@ -1,4 +1,6 @@
 import { aiDatabase, type AiDatabase } from "../ipc/ai-db";
+
+type ProviderDatabase = Pick<AiDatabase, "listProviders" | "upsertProvider" | "deleteProvider">;
 import { deleteCredential, getCredential, setCredential } from "../ipc/credentials";
 import { aiTestConnection } from "../ipc/ai";
 import type { AiProvider, AiProviderInput } from "./model";
@@ -28,7 +30,7 @@ export interface ProvidersService {
 }
 
 export function createProvidersService(
-  database: () => Promise<AiDatabase> = aiDatabase,
+  database: () => Promise<ProviderDatabase> = aiDatabase,
   credentials: ProviderCredentials = defaultCredentials,
   testConnection: typeof aiTestConnection = aiTestConnection,
 ): ProvidersService {

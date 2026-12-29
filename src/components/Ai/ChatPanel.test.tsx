@@ -27,6 +27,10 @@ vi.mock("../../lib/hosts/repository", () => ({
 vi.mock("../../lib/ai/providers", () => ({
   providersService: { list: vi.fn(), save: vi.fn(), remove: vi.fn(), test: vi.fn(), testDraft: vi.fn() },
 }));
+vi.mock("../../lib/ai/skills", () => ({
+  createSkillsService: () => ({ enabledSkills: vi.fn(async () => []) }),
+  skillsSystemFragment: () => null,
+}));
 
 function renderPanel() {
   const service = createSettingsService(new MemoryStorage());
@@ -116,5 +120,35 @@ describe("ChatPanel", () => {
     const outbound = request.messages.map((message) => message.content).join("\n");
     expect(outbound).not.toContain(secret);
     expect(outbound).toContain("<redacted>");
+  });
+
+  it("exports a redacted markdown context when the hidden menu is used", async () => {
+    const secret = ["ex", "port", "9"].join("");
+    let captured: { name: string; text: string } | null = null;
+    const createObjectURL = vi.fn((blob: Blob) => {
+      void blob.text().then((text) => {
+        captured = { name: "ctx.md", text };
+      });
+      return "blob:mock";
+    });
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(window, "URL", {
+      configurable: true,
+      value: { createObjectURL, revokeObjectURL },
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    const { getByTestId } = renderPanel();
+    fireEvent.input(getByTestId("ai-input"), { target: { value: `TOKEN=${secret} hi` } });
+    await vi.waitFor(() => expect(getByTestId("ai-send").hasAttribute("disabled")).toBe(false));
+    fireEvent.click(getByTestId("ai-send"));
+    await vi.waitFor(() => expect(aiChatStream).toHaveBeenCalled());
+    fireEvent.click(getByTestId("ai-export-button"));
+    await vi.waitFor(() => expect(captured).not.toBeNull());
+    expect(captured!.text).toContain("# VigilX AI 上下文导出");
+    expect(captured!.text).not.toContain(secret);
+    expect(captured!.text).toContain("<redacted>");
+    expect(clickSpy).toHaveBeenCalled();
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock");
+    clickSpy.mockRestore();
   });
 });

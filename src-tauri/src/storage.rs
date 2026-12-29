@@ -63,6 +63,19 @@ CREATE TABLE IF NOT EXISTS ai_providers (
 );
 ";
 
+const MIGRATION_V5_AI_SKILLS: &str = "
+CREATE TABLE IF NOT EXISTS ai_skills (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL DEFAULT '',
+    prompt TEXT NOT NULL,
+    tool_allowlist TEXT NOT NULL DEFAULT '[]',
+    enabled INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+";
+
 /// 数据库连接串（tauri-plugin-sql 相对 app config dir）。
 pub const DATABASE_URL: &str = "sqlite:vigilx.db";
 
@@ -90,6 +103,12 @@ pub fn migrations() -> Vec<Migration> {
             version: 4,
             description: "init_ai_providers",
             sql: MIGRATION_V4_AI_PROVIDERS,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 5,
+            description: "init_ai_skills",
+            sql: MIGRATION_V5_AI_SKILLS,
             kind: MigrationKind::Up,
         },
     ]
