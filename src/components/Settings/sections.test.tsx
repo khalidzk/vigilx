@@ -1,4 +1,4 @@
-import { render } from "@solidjs/testing-library";
+import { fireEvent, render } from "@solidjs/testing-library";
 import type { Component } from "solid-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createI18n, I18nProvider } from "../../lib/i18n";
@@ -10,10 +10,14 @@ import {
   GeneralSection,
 } from "./sections";
 import { getDataDir, getAppInfo } from "../../lib/ipc/system";
+import { hostRepository } from "../../lib/hosts/repository";
 
 vi.mock("../../lib/ipc/system", () => ({
   getDataDir: vi.fn(),
   getAppInfo: vi.fn(),
+}));
+vi.mock("../../lib/hosts/repository", () => ({
+  hostRepository: { clearAllCredentials: vi.fn() },
 }));
 
 function renderSection(Section: Component) {
@@ -82,6 +86,42 @@ describe("settings sections", () => {
     // 运行时信号已回滚：重新点击仍走同一分支，不会出现“已保存”
     expect(view.queryByTestId("settings-saved")).toBeNull();
     view.unmount();
+  });
+
+  it("clears all credentials only after explicit confirmation", async () => {
+    const clearAll = vi.mocked(hostRepository.clearAllCredentials);
+    clearAll.mockReset().mockResolvedValue({ deleted: 2, failed: [] });
+    const { getByTestId, queryByTestId, unmount } = renderSection(GeneralSection);
+    fireEvent.click(getByTestId("clear-credentials"));
+    await vi.waitFor(() => expect(queryByTestId("clear-credentials-cancel")).toBeTruthy());
+    expect(clearAll).not.toHaveBeenCalled();
+    // 确认步骤必须展示后果文案（不可撤销 / 主机将无法连接）。
+    expect(getByTestId("clear-credentials-confirm-row").textContent).toContain("无法连接");
+
+    fireEvent.click(getByTestId("clear-credentials-cancel"));
+    expect(clearAll).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(queryByTestId("clear-credentials-confirm-row")).toBeNull());
+
+    fireEvent.click(getByTestId("clear-credentials"));
+    await vi.waitFor(() => expect(queryByTestId("clear-credentials-confirm")).toBeTruthy());
+    fireEvent.click(getByTestId("clear-credentials-confirm"));
+    await vi.waitFor(() =>
+      expect(getByTestId("clear-credentials-result").textContent).toContain("已清除 2 项凭据"),
+    );
+    unmount();
+  });
+
+  it("reports failed host names and keeps going when keyring deletion fails", async () => {
+    const clearAll = vi.mocked(hostRepository.clearAllCredentials);
+    clearAll.mockReset().mockResolvedValue({ deleted: 0, failed: ["web-1"] });
+    const { getByTestId, unmount } = renderSection(GeneralSection);
+    fireEvent.click(getByTestId("clear-credentials"));
+    await vi.waitFor(() => expect(getByTestId("clear-credentials-confirm")).toBeTruthy());
+    fireEvent.click(getByTestId("clear-credentials-confirm"));
+    await vi.waitFor(() =>
+      expect(getByTestId("clear-credentials-result").textContent).toContain("web-1"),
+    );
+    unmount();
   });
 
 });

@@ -17,6 +17,8 @@ export interface HostsRepository {
   createHost(record: HostRecord, secret: string): Promise<void>;
   updateHost(record: HostRecord, secret: string | null): Promise<void>;
   deleteHost(record: HostRecord): Promise<void>;
+  /** 清除全部凭据：keyring 删除失败的主机保留引用，不产生“记录在但凭据已丢”。 */
+  clearAllCredentials(): Promise<{ deleted: number; failed: string[] }>;
 }
 
 export interface CredentialAccess {
@@ -78,6 +80,8 @@ export function createHostsRepository(
     async updateHost(record, secret) {
       const db = await database();
       if (record.authKind === "agent") {
+        // 切到 agent 不再用凭据：删旧 keyring 条目，避免"凭据在、引用丢"的孤儿。
+        await credentials.delete(record.id).catch(() => undefined);
         record.credentialRef = null;
       } else if (secret !== null && secret.trim()) {
         await credentials.set(record.id, secret);
@@ -90,9 +94,29 @@ export function createHostsRepository(
     async deleteHost(record) {
       const db = await database();
       if (record.credentialRef) {
-        await credentials.delete(record.credentialRef).catch(() => undefined);
+        // keyring 删除失败则抛出、不删行，避免"主机已删、凭据成不可达孤儿"。
+        await credentials.delete(record.credentialRef);
       }
       await db.deleteHost(record.id);
+    },
+    async clearAllCredentials() {
+      const db = await database();
+      const hosts = await db.listHosts();
+      let deleted = 0;
+      const failed: string[] = [];
+      for (const record of hosts) {
+        try {
+          // 对每个 host.id 幂等删除（Rust 侧 NoEntry 视为成功），连切 agent 遗留的孤儿一并清掉。
+          await credentials.delete(record.id);
+          if (record.credentialRef) {
+            await db.clearCredentialRef(record.id);
+            deleted += 1;
+          }
+        } catch {
+          failed.push(record.name);
+        }
+      }
+      return { deleted, failed };
     },
   };
 }

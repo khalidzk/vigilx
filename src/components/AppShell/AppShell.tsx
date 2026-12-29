@@ -210,9 +210,13 @@ const AppShell: Component<AppShellProps> = (props) => {
 
   const deleteHost = async (record: HostRecord) => {
     if (!window.confirm(t("hosts.confirm.delete", { name: record.name }))) return;
-    await hostRepository.deleteHost(record);
-    if (selectedHostId() === record.id) setSelectedHostId(null);
-    await refreshHosts();
+    try {
+      await hostRepository.deleteHost(record);
+      if (selectedHostId() === record.id) setSelectedHostId(null);
+      await refreshHosts();
+    } catch {
+      setHostsError(t("hosts.deleteFailed"));
+    }
   };
 
   const importSsh = async () => {

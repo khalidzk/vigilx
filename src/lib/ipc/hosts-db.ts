@@ -108,6 +108,9 @@ export function createHostDatabase(executor: SqlExecutor) {
     async deleteHost(id: string): Promise<void> {
       await executor.execute("DELETE FROM hosts WHERE id = ?", [id]);
     },
+    async clearCredentialRef(id: string): Promise<void> {
+      await executor.execute("UPDATE hosts SET credential_ref = NULL WHERE id = ?", [id]);
+    },
   };
 }
 
