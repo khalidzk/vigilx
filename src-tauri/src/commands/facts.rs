@@ -37,14 +37,23 @@ pub async fn collect_host_facts(
     cache: State<'_, FactsCache>,
     session_id: String,
 ) -> Result<HostFacts, VigilxError> {
-    let session = sessions.registry.session(&session_id).await?;
+    collect_facts(&sessions.registry, &cache, &session_id).await
+}
+
+/// 采集 + 缓存的内部实现；AI 工具执行器（commands::ai）复用同一路径。
+pub async fn collect_facts(
+    registry: &crate::sessions::SessionRegistry,
+    cache: &FactsCache,
+    session_id: &str,
+) -> Result<HostFacts, VigilxError> {
+    let session = registry.session(session_id).await?;
     let output = session.lock().await.exec(FACTS_SCRIPT).await?;
     let raw = String::from_utf8_lossy(&output.stdout);
     let facts = vigilx_core::facts::parser::parse_facts_output(&raw)?;
     // exec 最长 30s：期间会话可能已被 close_session 清除；insert 前复检存活，
     // 避免迟到结果留下已关闭会话的孤儿缓存（close 时 remove 已先执行）。
-    sessions.registry.session(&session_id).await?;
-    cache.insert(session_id, facts.clone()).await;
+    registry.session(session_id).await?;
+    cache.insert(session_id.to_string(), facts.clone()).await;
     Ok(facts)
 }
 

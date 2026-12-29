@@ -54,6 +54,10 @@ pub const CODE_AI_CONFIG_INVALID: &str = "ai.config_invalid";
 pub const CODE_AI_PROVIDER_UNREACHABLE: &str = "ai.provider_unreachable";
 pub const CODE_AI_AUTH_FAILED: &str = "ai.auth_failed";
 pub const CODE_AI_TIMEOUT: &str = "ai.timeout";
+pub const CODE_AI_TOOL_UNKNOWN: &str = "ai.tool_unknown";
+pub const CODE_AI_TOOL_ARGS_INVALID: &str = "ai.tool_args_invalid";
+pub const CODE_AI_APPROVAL_REQUIRED: &str = "ai.approval_required";
+pub const CODE_AI_TOOL_UI_SIDE: &str = "ai.tool_ui_side";
 
 impl VigilxError {
     /// 稳定错误码；前端 i18n 键 = `error.<code>`。

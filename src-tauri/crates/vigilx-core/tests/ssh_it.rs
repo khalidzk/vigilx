@@ -190,6 +190,46 @@ async fn sftp_subsystem_browses_and_mutates_files_in_chroot() {
 }
 
 #[tokio::test]
+async fn sftp_read_file_capped_bounds_content_without_trusting_stat() {
+    let dir = tempfile::tempdir().expect("临时目录");
+    let content = "0123456789abcdef".repeat(64);
+    std::fs::write(dir.path().join("big.txt"), content.as_bytes()).expect("seed 文件");
+    let fx = fixture(TestServerState {
+        user: TEST_USER.into(),
+        password: TEST_PASSWORD.into(),
+        allowed_public_keys: vec![],
+        sftp_root: Some(dir.path().to_path_buf()),
+        ..Default::default()
+    })
+    .await;
+    let mut session = SshSession::connect(
+        options(fx.port, AuthMethod::Password(TEST_PASSWORD.to_string())),
+        fx.known_hosts.clone(),
+    )
+    .await
+    .expect("连接必须成功");
+    let channel = session.open_session_channel().await.expect("打开通道");
+    let sftp = SftpClient::open(channel).await.expect("sftp 握手");
+
+    let (bytes, truncated) = sftp
+        .read_file_capped("/big.txt", 10)
+        .await
+        .expect("限额读取必须成功");
+    assert_eq!(bytes, b"0123456789");
+    assert!(truncated);
+
+    let (bytes, truncated) = sftp
+        .read_file_capped("/big.txt", 1_048_576)
+        .await
+        .expect("足量限额读取必须成功");
+    assert_eq!(bytes.len(), content.len());
+    assert!(!truncated);
+
+    sftp.close().await.expect("close");
+    session.disconnect().await;
+}
+
+#[tokio::test]
 async fn sftp_chunked_transfer_round_trip_with_progress_and_cancel() {
     let dir = tempfile::tempdir().expect("临时目录");
     let fx = fixture(TestServerState {

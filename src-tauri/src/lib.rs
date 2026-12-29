@@ -98,6 +98,8 @@ pub fn run() {
             commands::audit::audit_record_command,
             commands::ai::ai_test_connection,
             commands::ai::ai_chat_stream,
+            commands::ai::ai_tool_specs,
+            commands::ai::ai_tool_execute,
             commands::facts::collect_host_facts,
             commands::facts::get_host_facts,
             commands::ssh_config::import_ssh_config,

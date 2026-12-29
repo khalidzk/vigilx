@@ -5,7 +5,7 @@ const listenMock = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: listenMock }));
 
-import { aiChatStream, aiTestConnection, onAiStream } from "./ai";
+import { aiChatStream, aiTestConnection, aiToolExecute, aiToolSpecs, onAiStream } from "./ai";
 
 describe("ai ipc", () => {
   beforeEach(() => {
@@ -48,5 +48,20 @@ describe("ai ipc", () => {
     expect(listenMock).toHaveBeenCalledWith("ai://stream", expect.any(Function));
     captured?.({ payload: { requestId: "r1", delta: "你", done: false } });
     expect(seen).toEqual([{ requestId: "r1", delta: "你", done: false }]);
+  });
+
+  it("fetches the tool registry from the Rust single source of truth", async () => {
+    invokeMock.mockResolvedValue([{ name: "host.facts.get", description: "", risk: "readOnly", parameters: {} }]);
+    const specs = await aiToolSpecs();
+    expect(invokeMock).toHaveBeenCalledWith("ai_tool_specs", undefined);
+    expect(specs[0].name).toBe("host.facts.get");
+  });
+
+  it("executes a tool call with the call payload nested", async () => {
+    invokeMock.mockResolvedValue({ callId: "call-1", output: "{}", truncated: false, exitCode: null, durationMs: null });
+    const call = { id: "call-1", name: "monitor.snapshot", arguments: {} };
+    const outcome = await aiToolExecute(call);
+    expect(invokeMock).toHaveBeenCalledWith("ai_tool_execute", { call });
+    expect(outcome.callId).toBe("call-1");
   });
 });

@@ -4,7 +4,15 @@ use vigilx_core::error::VigilxError;
 
 use crate::ai::chat::{stream_chat, ChatRequest, ChatStreamChunk};
 use crate::ai::provider::{list_models, AiProtocol};
+use crate::ai::tools::{
+    parse_tool_call, tail_command, tool_specs, truncate_output, ToolCall, ToolInvocation,
+    ToolOutcome, ToolSpec, OUTPUT_CHAR_LIMIT,
+};
 use crate::diagnostics::Diagnostics;
+use crate::ssh_sessions::SshSessions;
+use vigilx_core::error::{CODE_AI_APPROVAL_REQUIRED, CODE_AI_TOOL_UI_SIDE, CODE_INTERNAL};
+
+use super::facts::FactsCache;
 
 /// 测试连接 = 拉模型列表；密钥仅作 header 瞬态使用（同 connect_ssh.secret 模式）。
 #[tauri::command]
@@ -62,4 +70,330 @@ pub async fn ai_chat_stream(
         );
     }
     result
+}
+
+/// 工具注册表（SPEC-0006 §3.3）；UI 与供应商 tools 参数的单一事实来源。
+#[tauri::command]
+pub fn ai_tool_specs() -> Vec<ToolSpec> {
+    tool_specs()
+}
+
+/// 执行一次已校验的工具调用；审批类在 S4 接线前 fail closed。
+#[tauri::command]
+pub async fn ai_tool_execute(
+    app: AppHandle,
+    sessions: State<'_, SshSessions>,
+    facts: State<'_, FactsCache>,
+    call: ToolCall,
+) -> Result<ToolOutcome, VigilxError> {
+    let invocation = parse_tool_call(&call)?;
+    run_tool(&call.id, &invocation, &sessions, &facts, Some(&app)).await
+}
+
+/// 工具执行核心；app=None 仅供单测（审计仍 append，失败置 unhealthy）。
+pub async fn run_tool(
+    call_id: &str,
+    invocation: &ToolInvocation,
+    sessions: &SshSessions,
+    facts: &FactsCache,
+    app: Option<&AppHandle>,
+) -> Result<ToolOutcome, VigilxError> {
+    match invocation {
+        ToolInvocation::ShellExec { .. } | ToolInvocation::SftpWrite { .. } => {
+            Err(VigilxError::coded(
+                CODE_AI_APPROVAL_REQUIRED,
+                "tool requires approval before execution",
+            ))
+        }
+        ToolInvocation::ScreenRead { .. } | ToolInvocation::HostsSelect { .. } => Err(
+            VigilxError::coded(CODE_AI_TOOL_UI_SIDE, "tool executes in the UI layer"),
+        ),
+        ToolInvocation::Snapshot { session_id } => {
+            let snapshot = super::collect::collect_snapshot(&sessions.registry, session_id).await?;
+            json_outcome(call_id, &snapshot)
+        }
+        ToolInvocation::Facts { session_id } => {
+            let host_facts = match facts.get(session_id).await {
+                Some(cached) => cached,
+                None => super::facts::collect_facts(&sessions.registry, facts, session_id).await?,
+            };
+            json_outcome(call_id, &host_facts)
+        }
+        ToolInvocation::LogsTail {
+            session_id,
+            path,
+            lines,
+        } => {
+            let command = tail_command(path, *lines);
+            let session = sessions.registry.session(session_id).await?;
+            let started = std::time::Instant::now();
+            let exec_result = session.lock().await.exec(&command).await;
+            match exec_result {
+                Ok(output) => {
+                    audit(
+                        sessions,
+                        app,
+                        "command_exec",
+                        session_id,
+                        crate::audit::exec_audit_detail(
+                            &command,
+                            output.exit_code,
+                            output.duration_ms,
+                            None,
+                        ),
+                    );
+                    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+                    let stderr = String::from_utf8_lossy(&output.stderr);
+                    if !stderr.is_empty() {
+                        text.push_str("\n[stderr]\n");
+                        text.push_str(&stderr);
+                    }
+                    let (output_text, truncated) = truncate_output(&text, OUTPUT_CHAR_LIMIT);
+                    Ok(ToolOutcome {
+                        call_id: call_id.to_string(),
+                        output: output_text,
+                        truncated,
+                        exit_code: output.exit_code,
+                        duration_ms: Some(output.duration_ms),
+                    })
+                }
+                Err(error) => {
+                    audit(
+                        sessions,
+                        app,
+                        "command_exec",
+                        session_id,
+                        crate::audit::exec_audit_detail(
+                            &command,
+                            None,
+                            started.elapsed().as_millis() as u64,
+                            Some(error.code()),
+                        ),
+                    );
+                    Err(error)
+                }
+            }
+        }
+        ToolInvocation::SftpRead {
+            sftp_id,
+            path,
+            max_bytes,
+        } => {
+            let handle = sessions.registry.sftp(*sftp_id).await?;
+            let session_id = handle.session_id.clone();
+            let read_result = handle.client.read_file_capped(path, *max_bytes).await;
+            let (bytes, capped) = match read_result {
+                Ok(parts) => parts,
+                Err(error) => {
+                    audit(
+                        sessions,
+                        app,
+                        "file_read",
+                        &session_id,
+                        serde_json::json!({"path": path, "status": "error", "error": error.code()}),
+                    );
+                    return Err(error);
+                }
+            };
+            audit(
+                sessions,
+                app,
+                "file_read",
+                &session_id,
+                serde_json::json!({"path": path, "bytes": bytes.len(), "truncated": capped}),
+            );
+            let text = String::from_utf8_lossy(&bytes);
+            let (output, char_truncated) = truncate_output(&text, OUTPUT_CHAR_LIMIT);
+            Ok(ToolOutcome {
+                call_id: call_id.to_string(),
+                output,
+                truncated: capped || char_truncated,
+                exit_code: None,
+                duration_ms: None,
+            })
+        }
+    }
+}
+
+fn json_outcome(call_id: &str, value: &impl serde::Serialize) -> Result<ToolOutcome, VigilxError> {
+    let text = serde_json::to_string(value).map_err(|error| {
+        VigilxError::coded(CODE_INTERNAL, format!("tool result serialize: {error}"))
+    })?;
+    let (output, truncated) = truncate_output(&text, OUTPUT_CHAR_LIMIT);
+    Ok(ToolOutcome {
+        call_id: call_id.to_string(),
+        output,
+        truncated,
+        exit_code: None,
+        duration_ms: None,
+    })
+}
+
+fn audit(
+    sessions: &SshSessions,
+    app: Option<&AppHandle>,
+    action: &str,
+    session_id: &str,
+    detail: serde_json::Value,
+) {
+    match app {
+        Some(app) => crate::audit::record(app, &sessions.audit, action, session_id, detail),
+        None => {
+            let _ = sessions.audit.append(action, session_id, &detail);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run_tool;
+    use crate::ai::tools::ToolInvocation;
+    use crate::commands::facts::FactsCache;
+    use crate::ssh_sessions::SshSessions;
+    use std::sync::Arc;
+    use tokio::sync::Mutex;
+    use vigilx_core::error::{
+        CODE_AI_APPROVAL_REQUIRED, CODE_AI_TOOL_UI_SIDE, CODE_SFTP_NOT_CONNECTED,
+        CODE_SSH_SESSION_NOT_FOUND,
+    };
+    use vigilx_core::ssh::known_hosts::KnownHosts;
+
+    fn test_sessions(tag: &str) -> SshSessions {
+        let dir = std::env::temp_dir().join(format!("vigilx-ai-test-{}-{tag}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let known_hosts_path = dir.join("known_hosts.json");
+        let registry = crate::sessions::SessionRegistry::new(Arc::new(Mutex::new(
+            KnownHosts::load(&known_hosts_path).unwrap(),
+        )));
+        let audit = Arc::new(crate::audit::AuditLogger::open(&dir.join("audit.jsonl")).unwrap());
+        SshSessions {
+            registry: Arc::new(registry),
+            known_hosts_path,
+            audit,
+        }
+    }
+
+    #[tokio::test]
+    async fn approval_tools_fail_closed_before_any_session_lookup() {
+        let sessions = test_sessions("approval");
+        let facts = FactsCache::default();
+        for invocation in [
+            ToolInvocation::ShellExec {
+                session_id: "missing".into(),
+                command: "uptime".into(),
+            },
+            ToolInvocation::SftpWrite {
+                sftp_id: 99,
+                path: "/tmp/x".into(),
+                content: "x".into(),
+            },
+        ] {
+            let error = run_tool("call-1", &invocation, &sessions, &facts, None)
+                .await
+                .unwrap_err();
+            assert_eq!(error.code(), CODE_AI_APPROVAL_REQUIRED);
+        }
+    }
+
+    #[tokio::test]
+    async fn ui_side_tools_are_rejected_in_host_executor() {
+        let sessions = test_sessions("ui-side");
+        let facts = FactsCache::default();
+        for invocation in [
+            ToolInvocation::ScreenRead {
+                session_id: "ssh-1".into(),
+                lines: 200,
+            },
+            ToolInvocation::HostsSelect { query: None },
+        ] {
+            let error = run_tool("call-1", &invocation, &sessions, &facts, None)
+                .await
+                .unwrap_err();
+            assert_eq!(error.code(), CODE_AI_TOOL_UI_SIDE);
+        }
+    }
+
+    #[tokio::test]
+    async fn snapshot_unknown_session_is_session_not_found() {
+        let sessions = test_sessions("snapshot");
+        let facts = FactsCache::default();
+        let error = run_tool(
+            "call-1",
+            &ToolInvocation::Snapshot {
+                session_id: "missing".into(),
+            },
+            &sessions,
+            &facts,
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.code(), CODE_SSH_SESSION_NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn facts_cache_hit_returns_json_without_live_session() {
+        let sessions = test_sessions("facts-hit");
+        let facts = FactsCache::default();
+        let parsed = vigilx_core::facts::parser::parse_facts_output(
+            "kernel=k\narch=x86_64\nuptime=1\ncpu_cores=2\nmem_total=1024\n",
+        )
+        .unwrap();
+        facts.insert("ssh-1".into(), parsed).await;
+        let outcome = run_tool(
+            "call-1",
+            &ToolInvocation::Facts {
+                session_id: "ssh-1".into(),
+            },
+            &sessions,
+            &facts,
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome.call_id, "call-1");
+        assert!(outcome.output.contains("\"osId\""), "{}", outcome.output);
+        assert!(!outcome.truncated);
+        assert_eq!(outcome.exit_code, None);
+    }
+
+    #[tokio::test]
+    async fn logs_tail_unknown_session_is_session_not_found() {
+        let sessions = test_sessions("logs-missing");
+        let facts = FactsCache::default();
+        let error = run_tool(
+            "call-1",
+            &ToolInvocation::LogsTail {
+                session_id: "missing".into(),
+                path: "/var/log/syslog".into(),
+                lines: 200,
+            },
+            &sessions,
+            &facts,
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.code(), CODE_SSH_SESSION_NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn sftp_read_unknown_handle_is_not_connected() {
+        let sessions = test_sessions("sftp-missing");
+        let facts = FactsCache::default();
+        let error = run_tool(
+            "call-1",
+            &ToolInvocation::SftpRead {
+                sftp_id: 99,
+                path: "/etc/hostname".into(),
+                max_bytes: 65_536,
+            },
+            &sessions,
+            &facts,
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.code(), CODE_SFTP_NOT_CONNECTED);
+    }
 }
