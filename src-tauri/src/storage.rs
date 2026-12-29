@@ -32,14 +32,48 @@ CREATE INDEX IF NOT EXISTS idx_hosts_group_id ON hosts(group_id);
 CREATE INDEX IF NOT EXISTS idx_groups_parent_id ON groups(parent_id);
 ";
 
+const MIGRATION_V2_SETTINGS: &str = "
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+";
+
+const MIGRATION_V3_MONITOR_HISTORY: &str = "
+CREATE TABLE IF NOT EXISTS monitor_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL,
+    received_at_ms INTEGER NOT NULL,
+    cpu_percent REAL,
+    mem_used_bytes INTEGER NOT NULL,
+    rx_bytes_per_second REAL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_monitor_history_session_time ON monitor_history(session_id, received_at_ms);
+";
+
 /// 数据库连接串（tauri-plugin-sql 相对 app config dir）。
 pub const DATABASE_URL: &str = "sqlite:vigilx.db";
 
 pub fn migrations() -> Vec<Migration> {
-    vec![Migration {
-        version: 1,
-        description: "init_hosts_and_groups",
-        sql: MIGRATION_V1_HOSTS,
-        kind: MigrationKind::Up,
-    }]
+    vec![
+        Migration {
+            version: 1,
+            description: "init_hosts_and_groups",
+            sql: MIGRATION_V1_HOSTS,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 2,
+            description: "init_settings",
+            sql: MIGRATION_V2_SETTINGS,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 3,
+            description: "init_monitor_history",
+            sql: MIGRATION_V3_MONITOR_HISTORY,
+            kind: MigrationKind::Up,
+        },
+    ]
 }

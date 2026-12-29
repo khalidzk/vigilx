@@ -12,6 +12,8 @@ import {
   type TerminalBackend,
 } from "../../lib/terminal/backend";
 import "@xterm/xterm/css/xterm.css";
+import { SearchAddon } from "@xterm/addon-search";
+import { isSafeUrl, trimLinkText, URL_PATTERN } from "../../lib/terminal/links";
 
 type RendererKind = "webgl" | "builtin";
 type ConnectionStatus = "ready" | "connecting" | "connected" | "closed" | "failed";
@@ -27,6 +29,10 @@ interface TerminalSessionOptions {
   backend: TerminalBackend;
   onRendererChange: (renderer: RendererKind) => void;
   onStatusChange: (status: ConnectionStatus) => void;
+  onSearchAddon: (addon: SearchAddon) => void;
+  onToggleSearch: (visible: boolean) => void;
+  /** 单宿主命令回调：由 session 注入（channelId 已知时写 PTY）；MultipaneHost 注入则不走 legacy window 事件。 */
+  onCommand?: (command: string) => void;
   closedText: string;
   /** 命令条注入危险命令前的确认（返回 false = 不执行）。 */
   confirmDangerous: (command: string) => boolean;
@@ -118,7 +124,37 @@ function startTerminalSession(options: TerminalSessionOptions): TerminalSession 
   unlisteners.push(() => themeObserver.disconnect());
   const fitAddon = new FitAddon();
   terminal.loadAddon(fitAddon);
+  const searchAddon = new SearchAddon();
+  terminal.loadAddon(searchAddon);
+  options.onSearchAddon(searchAddon);
   terminal.open(container);
+  // 链接识别（PRD-TERM-004）：URL 可点击 / Enter 打开；键盘导航由 xterm selection 提供。
+  terminal.registerLinkProvider({
+    provideLinks: (bufferLineNumber, callback) => {
+      const buffer = terminal.buffer.active.getLine(bufferLineNumber);
+      if (!buffer) {
+        callback(undefined);
+        return;
+      }
+      const text = buffer.translateToString(true);
+      const links = [];
+      for (const match of text.matchAll(URL_PATTERN)) {
+        const matchedText = trimLinkText(match[0]);
+        if (!isSafeUrl(matchedText)) continue;
+        links.push({
+          text: matchedText,
+          range: {
+            start: { x: (match.index ?? 0) + 1, y: bufferLineNumber + 1 },
+            end: { x: (match.index ?? 0) + matchedText.length + 1, y: bufferLineNumber + 1 },
+          },
+          activate: () => {
+            window.open(matchedText, "_blank", "noopener");
+          },
+        });
+      }
+      callback(links.length > 0 ? links : undefined);
+    },
+  });
   if (import.meta.env.VITE_WDIO_E2E === "1") {
     // 原生 E2E / 性能探针（e2e/specs/perf/*）从这里拿真实 Terminal 实例；生产构建被 Vite 常量折叠掉。
     (container as HTMLElement & { __vigilxTerminal?: Terminal }).__vigilxTerminal = terminal;
@@ -151,6 +187,20 @@ function startTerminalSession(options: TerminalSessionOptions): TerminalSession 
   window.addEventListener("resize", handleWindowResize);
   terminal.attachCustomKeyEventHandler((event) => {
     const key = event.key.toLowerCase();
+    if (event.ctrlKey && key === "f") {
+      event.stopPropagation();
+      const container = event.target instanceof HTMLElement ? event.target.closest(".terminal-container") : null;
+      const searchInput = container?.closest(".terminal-pane")?.querySelector<HTMLInputElement>('[data-testid="terminal-search-input"]');
+      if (searchInput) {
+        options.onToggleSearch(true);
+        searchInput.focus();
+        return false;
+      }
+    }
+    if (key === "escape") {
+      const pane = event.target instanceof HTMLElement ? event.target.closest(".terminal-pane") : null;
+      if (pane) options.onToggleSearch(false);
+    }
     const clipboardShortcut = event.ctrlKey && event.shiftKey;
     if (clipboardShortcut && key === "c") {
       const selection = terminal.getSelection();
@@ -196,6 +246,7 @@ function startTerminalSession(options: TerminalSessionOptions): TerminalSession 
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    searchAddon.dispose();
     window.removeEventListener("resize", handleWindowResize);
     for (const unlisten of unlisteners) unlisten();
     webglAddon?.dispose();
@@ -211,18 +262,54 @@ function startTerminalSession(options: TerminalSessionOptions): TerminalSession 
     void backend.writePty(channelId, data);
   });
 
-  // 命令条（AppShell）把要执行的命令广播到窗口级事件，这里写入当前 PTY。
+  // 命令条（AppShell）输入：有宿主 onCommand 时由宿主分发；无宿主时走 legacy 单宿主事件。
   const handleWorkbenchCommand = (event: Event) => {
+    const onCommand = options.onCommand ?? ((command: string) => terminal.input(`${command}\r`));
     const command = (event as CustomEvent<string>).detail;
     if (channelId === null || disposed || typeof command !== "string") return;
     if (isDangerousCommand(command)) {
       if (!options.confirmDangerous(command)) return;
       void backend.recordDangerousCommand(sessionId, command).catch(() => undefined);
     }
-    terminal.input(`${command}\r`);
+    onCommand(command);
   };
-  window.addEventListener("vigilx:command", handleWorkbenchCommand);
-  unlisteners.push(() => window.removeEventListener("vigilx:command", handleWorkbenchCommand));
+  if (!options.onCommand) {
+    window.addEventListener("vigilx:command", handleWorkbenchCommand);
+    unlisteners.push(() => window.removeEventListener("vigilx:command", handleWorkbenchCommand));
+  }
+
+  // 屏内搜索兜底：Ctrl+F 在终端焦点内也能被外层捕获，xterm attach 优先处理。
+  const handleSearchShortcut = (event: KeyboardEvent) => {
+    if (event.key.toLowerCase() === "f" && event.ctrlKey) {
+      const terminalElement = event.target instanceof HTMLElement ? event.target.closest(".terminal-pane") : null;
+      if (terminalElement) {
+        event.preventDefault();
+        event.stopPropagation();
+        options.onToggleSearch(true);
+        terminalElement.querySelector<HTMLInputElement>('[data-testid="terminal-search-input"]')?.focus();
+        return;
+      }
+    }
+    if (event.key === "Escape") {
+      const terminalElement = event.target instanceof HTMLElement ? event.target.closest(".terminal-pane") : null;
+      if (terminalElement) options.onToggleSearch(false);
+    }
+  };
+  window.addEventListener("keydown", handleSearchShortcut, true);
+  unlisteners.push(() => window.removeEventListener("keydown", handleSearchShortcut, true));
+
+  // 多窗格输入路由（PRD-TERM-002/003）：按窗格 id 精确投递，仅匹配才写入。
+  const handlePaneInput = (event: Event) => {
+    const onCommand = options.onCommand ?? ((command: string) => terminal.input(`${command}\r`));
+    const detail = (event as CustomEvent<{ paneId: string; command: string }>).detail;
+    if (!detail || typeof detail.command !== "string") return;
+    const containerPaneId = container.closest("[data-testid^=pane-leaf-]")?.getAttribute("data-testid")?.replace("pane-leaf-", "");
+    if (!containerPaneId || containerPaneId !== detail.paneId) return;
+    if (channelId === null || disposed) return;
+    onCommand(detail.command);
+  };
+  window.addEventListener("vigilx:pane-input", handlePaneInput);
+  unlisteners.push(() => window.removeEventListener("vigilx:pane-input", handlePaneInput));
 
   options.onStatusChange("connecting");
   void (async () => {
@@ -263,6 +350,9 @@ const TerminalPane: Component<TerminalPaneProps> = (props) => {
   const [container, setContainer] = createSignal<HTMLElement>();
   const [renderer, setRenderer] = createSignal<RendererKind>("builtin");
   const [status, setStatus] = createSignal<ConnectionStatus>("ready");
+  const [searchVisible, setSearchVisible] = createSignal(false);
+  const [searchTerm, setSearchTerm] = createSignal("");
+  const [searchAddon, setSearchAddon] = createSignal<SearchAddon>();
   let activeSession: TerminalSession | undefined;
 
   const changeRenderer = (value: RendererKind) => {
@@ -293,7 +383,7 @@ const TerminalPane: Component<TerminalPaneProps> = (props) => {
       if (!value.container || !value.sessionId) {
         return;
       }
-      activeSession = startTerminalSession({
+      const session = startTerminalSession({
         sessionId: value.sessionId,
         container: value.container,
         backend: value.backend ?? createSshTerminalBackend(),
@@ -302,7 +392,12 @@ const TerminalPane: Component<TerminalPaneProps> = (props) => {
           window.confirm(t("terminal.dangerousConfirm", { command })),
         onRendererChange: changeRenderer,
         onStatusChange: changeStatus,
+        onSearchAddon: (addon) => {
+          setSearchAddon(addon);
+        },
+        onToggleSearch: setSearchVisible,
       });
+      activeSession = session;
       return () => {
         activeSession?.dispose();
         activeSession = undefined;
@@ -312,6 +407,29 @@ const TerminalPane: Component<TerminalPaneProps> = (props) => {
 
   return (
     <section class="terminal-pane" data-testid="terminal-pane">
+      <div class="terminal-search" data-testid="terminal-search" style={{ display: searchVisible() ? "flex" : "none" }}>
+        <input
+          data-testid="terminal-search-input"
+          type="text"
+          placeholder={t("terminal.searchPlaceholder")}
+          value={searchTerm()}
+          onInput={(event) => {
+            const term = event.currentTarget.value;
+            setSearchTerm(term);
+            if (term) searchAddon()?.findNext(term);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") searchAddon()?.findNext(searchTerm());
+            if (event.key === "Escape") setSearchVisible(false);
+          }}
+        />
+        <button type="button" data-testid="search-prev" onClick={() => searchAddon()?.findPrevious(searchTerm())}>
+          {t("terminal.searchPrev")}
+        </button>
+        <button type="button" data-testid="search-next" onClick={() => searchAddon()?.findNext(searchTerm())}>
+          {t("terminal.searchNext")}
+        </button>
+      </div>
       <div class="terminal-meta">
         <span role="status" data-testid="terminal-status" data-status={status()}>
           {t(`terminal.status.${status()}`)}

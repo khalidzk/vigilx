@@ -29,4 +29,57 @@ describe("settings", () => {
     expect(second.settings().locale).toBe("en-US");
     expect(second.settings().theme.terminalTheme).toBe("x");
   });
+
+  it("accepts an explicitly provided default terminal theme", () => {
+    const { settings, rejected } = parseSettings({
+      theme: { mode: "light", terminalTheme: DEFAULT_SETTINGS.theme.terminalTheme },
+    });
+    expect(rejected).toEqual([]);
+    expect(settings.theme.terminalTheme).toBe(DEFAULT_SETTINGS.theme.terminalTheme);
+  });
+
+  it("rejects empty and non-string terminal themes", () => {
+    for (const bad of ["", 42]) {
+      const { rejected } = parseSettings({ theme: { mode: "light", terminalTheme: bad } });
+      expect(rejected).toContain("theme.terminalTheme");
+    }
+  });
+
+  it("rejects shortcuts that collide with terminal or system reserved chords", () => {
+    const { settings, rejected } = parseSettings({
+      shortcuts: { toggleFiles: "Ctrl+C", toggleTransfers: "Alt+Tab", openSettings: "nope" },
+    });
+    expect(rejected).toEqual(
+      expect.arrayContaining(["shortcuts.toggleFiles", "shortcuts.toggleTransfers", "shortcuts.openSettings"]),
+    );
+    expect(settings.shortcuts.toggleFiles).toBe(DEFAULT_SETTINGS.shortcuts.toggleFiles);
+    expect(settings.shortcuts.openSettings).toBe(DEFAULT_SETTINGS.shortcuts.openSettings);
+  });
+
+  it("rolls back the runtime signal when persistence fails", async () => {
+    const service = createSettingsService({
+      load: async () => null,
+      save: async () => {
+        throw new Error("disk full");
+      },
+    });
+    await service.load();
+    await expect(service.update({ locale: "en-US" })).rejects.toThrow("disk full");
+    expect(service.settings().locale).toBe("auto");
+  });
+
+  it("persists reconnect and workbench visibility settings with bounded values", async () => {
+    const storage = new MemoryStorage();
+    const service = createSettingsService(storage);
+    await service.update({
+      connection: { autoReconnect: false, reconnectDelayMs: 5000, maxReconnectAttempts: 2 },
+      workbench: { hostPanelHidden: true, monitorPanelHidden: true },
+    });
+    const restored = createSettingsService(storage);
+    await restored.load();
+    expect(restored.settings().connection).toEqual({ autoReconnect: false, reconnectDelayMs: 5000, maxReconnectAttempts: 2 });
+    expect(restored.settings().workbench).toEqual({ hostPanelHidden: true, monitorPanelHidden: true });
+    const parsed = parseSettings({ connection: { reconnectDelayMs: 1, maxReconnectAttempts: 99 }, workbench: { hostPanelHidden: "yes" } });
+    expect(parsed.rejected).toEqual(["connection.reconnectDelayMs", "connection.maxReconnectAttempts", "workbench.hostPanelHidden"]);
+  });
 });

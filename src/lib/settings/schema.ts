@@ -1,5 +1,6 @@
 import type { Locale } from "../i18n/types";
 import type { ThemeMode } from "../theme/theme";
+import { DEFAULT_SHORTCUTS, parseAccelerator, reservedAcceleratorKind, SHORTCUT_ACTIONS, type ShortcutMap } from "../shortcuts/shortcuts";
 
 /** 设置 schema：每个键都是稳定契约（插件只能读 theme / locale，不能改核心设置）。 */
 export interface Settings {
@@ -15,6 +16,33 @@ export interface Settings {
   sidePanel: {
     width: number;
   };
+  /** 快捷键映射；动作 id 固定，值为加速键字符串（校验失败逐键回退默认）。 */
+  shortcuts: ShortcutMap;
+  /** 诊断日志开关；默认关闭，关闭态后端零写入。 */
+  diagnostics: {
+    enabled: boolean;
+  };
+  /** 监控刷新策略（PRD-MON-002/005）：桌面默认 1s，移动端前台 5s；后台暂停。 */
+  monitor: {
+    intervalMs: number;
+    /** 进程卡片刷新间隔（基础指标=intervalMs 同周期；进程/系统信息按分组独立配置）。 */
+    processIntervalMs: number;
+    /** 磁盘容量刷新间隔。 */
+    diskIntervalMs: number;
+    /** 系统信息刷新间隔。 */
+    systemIntervalMs: number;
+    /** 分组批量限流：同一时刻最多 N 个会话并发采集。 */
+    maxConcurrentSessions: number;
+  };
+  connection: {
+    autoReconnect: boolean;
+    reconnectDelayMs: number;
+    maxReconnectAttempts: number;
+  };
+  workbench: {
+    hostPanelHidden: boolean;
+    monitorPanelHidden: boolean;
+  };
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -22,6 +50,17 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: { mode: "auto", terminalTheme: "vigilx-dark" },
   appearance: { fontScale: 1 },
   sidePanel: { width: 320 },
+  shortcuts: { ...DEFAULT_SHORTCUTS },
+  diagnostics: { enabled: false },
+  monitor: {
+    intervalMs: 1000,
+    processIntervalMs: 1000,
+    diskIntervalMs: 1000,
+    systemIntervalMs: 1000,
+    maxConcurrentSessions: 3,
+  },
+  connection: { autoReconnect: true, reconnectDelayMs: 2000, maxReconnectAttempts: 3 },
+  workbench: { hostPanelHidden: false, monitorPanelHidden: false },
 };
 
 const LOCALES = new Set(["auto", "zh-CN", "en-US"]);
@@ -49,7 +88,7 @@ export function parseSettings(input: unknown): { settings: Settings; rejected: s
   const mode = THEME_MODES.has(theme.mode as string) ? (theme.mode as ThemeMode) : DEFAULT_SETTINGS.theme.mode;
   if (theme.mode !== undefined && !THEME_MODES.has(theme.mode as string)) rejected.push("theme.mode");
   const terminalTheme = typeof theme.terminalTheme === "string" && theme.terminalTheme.trim() !== "" ? theme.terminalTheme : DEFAULT_SETTINGS.theme.terminalTheme;
-  if (theme.terminalTheme !== undefined && terminalTheme === DEFAULT_SETTINGS.theme.terminalTheme) rejected.push("theme.terminalTheme");
+  if (theme.terminalTheme !== undefined && (typeof theme.terminalTheme !== "string" || theme.terminalTheme.trim() === "")) rejected.push("theme.terminalTheme");
 
   const appearance = isRecord(source.appearance) ? source.appearance : {};
   const fontScale = numberIn(appearance.fontScale, DEFAULT_SETTINGS.appearance.fontScale, 0.85, 1.3);
@@ -59,8 +98,67 @@ export function parseSettings(input: unknown): { settings: Settings; rejected: s
   const width = Math.round(numberIn(sidePanel.width, DEFAULT_SETTINGS.sidePanel.width, 240, 640));
   if (sidePanel.width !== undefined && width !== sidePanel.width) rejected.push("sidePanel.width");
 
+  const shortcutsSource = isRecord(source.shortcuts) ? source.shortcuts : {};
+  const shortcuts = { ...DEFAULT_SHORTCUTS };
+  for (const action of SHORTCUT_ACTIONS) {
+    const raw = shortcutsSource[action];
+    if (raw === undefined) continue;
+    if (typeof raw === "string" && parseAccelerator(raw) && !reservedAcceleratorKind(raw)) {
+      shortcuts[action] = raw;
+    } else {
+      rejected.push(`shortcuts.${action}`);
+    }
+  }
+
+  const diagnostics = isRecord(source.diagnostics) ? source.diagnostics : {};
+  const diagnosticsEnabled =
+    typeof diagnostics.enabled === "boolean" ? diagnostics.enabled : DEFAULT_SETTINGS.diagnostics.enabled;
+  if (diagnostics.enabled !== undefined && typeof diagnostics.enabled !== "boolean") {
+    rejected.push("diagnostics.enabled");
+  }
+
+  const monitor = isRecord(source.monitor) ? source.monitor : {};
+  const intervalMs = Math.round(numberIn(monitor.intervalMs, DEFAULT_SETTINGS.monitor.intervalMs, 500, 60000));
+  if (monitor.intervalMs !== undefined && intervalMs !== monitor.intervalMs) rejected.push("monitor.intervalMs");
+  const processIntervalMs = Math.round(numberIn(monitor.processIntervalMs, DEFAULT_SETTINGS.monitor.processIntervalMs, 500, 60000));
+  if (monitor.processIntervalMs !== undefined && processIntervalMs !== monitor.processIntervalMs) rejected.push("monitor.processIntervalMs");
+  const diskIntervalMs = Math.round(numberIn(monitor.diskIntervalMs, DEFAULT_SETTINGS.monitor.diskIntervalMs, 500, 60000));
+  if (monitor.diskIntervalMs !== undefined && diskIntervalMs !== monitor.diskIntervalMs) rejected.push("monitor.diskIntervalMs");
+  const systemIntervalMs = Math.round(numberIn(monitor.systemIntervalMs, DEFAULT_SETTINGS.monitor.systemIntervalMs, 500, 60000));
+  if (monitor.systemIntervalMs !== undefined && systemIntervalMs !== monitor.systemIntervalMs) rejected.push("monitor.systemIntervalMs");
+  const maxConcurrentSessions = Math.round(numberIn(monitor.maxConcurrentSessions, DEFAULT_SETTINGS.monitor.maxConcurrentSessions, 1, 16));
+  if (monitor.maxConcurrentSessions !== undefined && maxConcurrentSessions !== monitor.maxConcurrentSessions) {
+    rejected.push("monitor.maxConcurrentSessions");
+  }
+
+  const connection = isRecord(source.connection) ? source.connection : {};
+  const autoReconnect = typeof connection.autoReconnect === "boolean"
+    ? connection.autoReconnect
+    : DEFAULT_SETTINGS.connection.autoReconnect;
+  if (connection.autoReconnect !== undefined && typeof connection.autoReconnect !== "boolean") rejected.push("connection.autoReconnect");
+  const reconnectDelayMs = Math.round(numberIn(connection.reconnectDelayMs, DEFAULT_SETTINGS.connection.reconnectDelayMs, 500, 60000));
+  if (connection.reconnectDelayMs !== undefined && reconnectDelayMs !== connection.reconnectDelayMs) rejected.push("connection.reconnectDelayMs");
+  const maxReconnectAttempts = Math.round(numberIn(connection.maxReconnectAttempts, DEFAULT_SETTINGS.connection.maxReconnectAttempts, 0, 10));
+  if (connection.maxReconnectAttempts !== undefined && maxReconnectAttempts !== connection.maxReconnectAttempts) rejected.push("connection.maxReconnectAttempts");
+
+  const workbench = isRecord(source.workbench) ? source.workbench : {};
+  const hostPanelHidden = typeof workbench.hostPanelHidden === "boolean" ? workbench.hostPanelHidden : false;
+  const monitorPanelHidden = typeof workbench.monitorPanelHidden === "boolean" ? workbench.monitorPanelHidden : false;
+  if (workbench.hostPanelHidden !== undefined && typeof workbench.hostPanelHidden !== "boolean") rejected.push("workbench.hostPanelHidden");
+  if (workbench.monitorPanelHidden !== undefined && typeof workbench.monitorPanelHidden !== "boolean") rejected.push("workbench.monitorPanelHidden");
+
   return {
-    settings: { locale, theme: { mode, terminalTheme }, appearance: { fontScale }, sidePanel: { width } },
+    settings: {
+      locale,
+      theme: { mode, terminalTheme },
+      appearance: { fontScale },
+      sidePanel: { width },
+      shortcuts,
+      diagnostics: { enabled: diagnosticsEnabled },
+      monitor: { intervalMs, processIntervalMs, diskIntervalMs, systemIntervalMs, maxConcurrentSessions },
+      connection: { autoReconnect, reconnectDelayMs, maxReconnectAttempts },
+      workbench: { hostPanelHidden, monitorPanelHidden },
+    },
     rejected,
   };
 }

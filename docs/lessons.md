@@ -78,7 +78,8 @@ Seen 1× (2026-12-23).
 
 CI runner 多为 en-US：断言 `data-status` 这类稳定键，不断言中文文案。
 证据：browser / native E2E 在本机（zh-CN）通过、在 CI 超时，诊断打印 `status="Connected"`。
-Seen 1× (2026-12-23).
+证据 2：PR #37 run 52270103384——monitor E2E `selectByVisibleText("5 分钟")` 与 settings E2E 断言 `"终端关键键"` 在 en-US runner 失败；修复 `04b5728` 改按 value / `data-error-kind` / `data-status` 稳定键，并加 `VIGILX_E2E_LANG` 在本机复现 CI 语言（en-US 实跑验证）。
+Seen 2× (2026-12-23, 2026-12-28)。第 3 次命中升格为门禁：扫描 E2E 断言中的自然语言文案。
 
 ## 13. 门禁不要假设贡献者能看到内部材料
 

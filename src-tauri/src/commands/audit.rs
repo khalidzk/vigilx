@@ -18,7 +18,7 @@ pub async fn audit_record_command(
         &sessions.audit,
         "dangerous_command",
         &session_id,
-        serde_json::json!({ "command": command }),
+        serde_json::json!({ "command": audit::redact_command_for_audit(&command), "confirmed": true }),
     );
     Ok(())
 }

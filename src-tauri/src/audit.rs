@@ -112,7 +112,8 @@ pub fn exec_audit_detail(
 }
 
 /// 审计命令脱敏：掩码常见凭据模式并截断过长命令，避免明文凭据落入审计。
-fn redact_command_for_audit(command: &str) -> String {
+/// 审计与诊断日志共用的凭据脱敏：掩码常见凭据模式并截断过长内容。
+pub(crate) fn redact_command_for_audit(command: &str) -> String {
     const MAX_LEN: usize = 512;
     let truncated = if command.len() > MAX_LEN {
         let mut end = MAX_LEN;

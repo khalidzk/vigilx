@@ -60,4 +60,28 @@ describe("HostFormDialog", () => {
     expect(getByText("请输入主机地址")).toBeTruthy();
     expect(onSave).not.toHaveBeenCalled();
   });
+
+  it("traps keyboard focus and restores it on close", async () => {
+    const onClose = vi.fn();
+    const trigger = document.createElement("button");
+    document.body.appendChild(trigger);
+    trigger.focus();
+    const view = render(() => (
+      <I18nProvider i18n={i18n}>
+        <HostFormDialog editing={null} groups={groups} hosts={[]} onClose={onClose} onSave={vi.fn()} />
+      </I18nProvider>
+    ));
+    await flush();
+    const focusable = Array.from(view.container.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])"));
+    const first = focusable[0];
+    const last = focusable.at(-1)!;
+    last.focus();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    expect(document.activeElement).toBe(first);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(onClose).toHaveBeenCalled();
+    view.unmount();
+    expect(document.activeElement).toBe(trigger);
+    trigger.remove();
+  });
 });

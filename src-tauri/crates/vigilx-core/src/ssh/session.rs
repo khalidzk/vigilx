@@ -110,6 +110,8 @@ pub struct SshSession {
     pub host: String,
     pub port: u16,
     pub user: String,
+    /// 服务端公钥 OpenSSH 文本；主机密钥校验通过后由 Client 记录。
+    pub host_key: Option<String>,
     exec_timeout_secs: u64,
     pub known_hosts: Arc<Mutex<KnownHosts>>,
     /// 保持跳板会话存活：跳板断开则目标通道断开。
@@ -133,6 +135,14 @@ impl SshSession {
         options: ConnectOptions,
         known_hosts: Arc<Mutex<KnownHosts>>,
     ) -> Result<Self, VigilxError> {
+        Self::connect_with_acceptance(options, known_hosts, None).await
+    }
+
+    pub async fn connect_with_acceptance(
+        options: ConnectOptions,
+        known_hosts: Arc<Mutex<KnownHosts>>,
+        accepted_host_key: Option<String>,
+    ) -> Result<Self, VigilxError> {
         let stream = match &options.proxy {
             Some(proxy) => connect_via_proxy(proxy, &options.host, options.port).await?,
             None => TcpStream::connect((options.host.as_str(), options.port))
@@ -144,7 +154,7 @@ impl SshSession {
                     )
                 })?,
         };
-        Self::connect_stream(stream, options, known_hosts, Vec::new()).await
+        Self::connect_stream(stream, options, known_hosts, Vec::new(), accepted_host_key).await
     }
 
     /// 通过跳板链连接目标（链上每一跳独立认证 / 主机密钥校验；目标经最后一跳 direct-tcpip）。
@@ -153,8 +163,17 @@ impl SshSession {
         options: ConnectOptions,
         known_hosts: Arc<Mutex<KnownHosts>>,
     ) -> Result<Self, VigilxError> {
+        Self::connect_via_jump_with_acceptance(hops, options, known_hosts, None).await
+    }
+
+    pub async fn connect_via_jump_with_acceptance(
+        hops: Vec<JumpHop>,
+        options: ConnectOptions,
+        known_hosts: Arc<Mutex<KnownHosts>>,
+        accepted_host_key: Option<String>,
+    ) -> Result<Self, VigilxError> {
         if hops.is_empty() {
-            return Self::connect(options, known_hosts).await;
+            return Self::connect_with_acceptance(options, known_hosts, accepted_host_key).await;
         }
         let per_hop_options = |hop: &JumpHop| ConnectOptions {
             host: hop.host.clone(),
@@ -184,6 +203,7 @@ impl SshSession {
                 per_hop_options(hop),
                 known_hosts.clone(),
                 Vec::new(),
+                None,
             )
             .await?;
             jump_sessions.push(current);
@@ -204,7 +224,14 @@ impl SshSession {
             })?;
         let stream = channel.into_stream();
         jump_sessions.push(current);
-        Self::connect_stream(stream, options, known_hosts, jump_sessions).await
+        Self::connect_stream(
+            stream,
+            options,
+            known_hosts,
+            jump_sessions,
+            accepted_host_key,
+        )
+        .await
     }
 
     /// 查看跳板链（诊断 / 状态展示用）。
@@ -218,16 +245,25 @@ impl SshSession {
         options: ConnectOptions,
         known_hosts: Arc<Mutex<KnownHosts>>,
         jump_sessions: Vec<SshSession>,
+        accepted_host_key: Option<String>,
     ) -> Result<Self, VigilxError>
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
         let verdict = Arc::new(Mutex::new(None));
+        let host_key = Arc::new(Mutex::new(None::<String>));
+        if let Some(key) = accepted_host_key {
+            known_hosts
+                .lock()
+                .await
+                .replace(&options.host, options.port, &key)?;
+        }
         let handler = Client {
             host: options.host.clone(),
             port: options.port,
             known_hosts: known_hosts.clone(),
             verdict: verdict.clone(),
+            host_key: host_key.clone(),
         };
         let config = client::Config {
             inactivity_timeout: Some(Duration::from_secs(300)),
@@ -271,6 +307,7 @@ impl SshSession {
                 port,
                 user: user.clone(),
                 exec_timeout_secs: options.exec_timeout_secs,
+                host_key: host_key.lock().await.clone(),
                 known_hosts: known_hosts.clone(),
                 jump_sessions,
             };

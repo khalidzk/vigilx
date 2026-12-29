@@ -2,13 +2,18 @@ process.env.VITE_E2E = "1";
 
 export const config = {
   runner: "local",
-  specs: ["./specs/*.spec.ts"],
+  specs: [["./specs/*.spec.ts"]],
   maxInstances: 1,
   capabilities: [
     {
       browserName: "chrome",
       "goog:chromeOptions": {
-        args: ["--headless=new", "--disable-gpu"],
+        // VIGILX_E2E_LANG=en-US 可在本机复现 CI runner 的语言环境（LESSONS §12）。
+        args: [
+          "--headless=new",
+          "--disable-gpu",
+          ...(process.env.VIGILX_E2E_LANG ? [`--lang=${process.env.VIGILX_E2E_LANG}`, `--accept-lang=${process.env.VIGILX_E2E_LANG}`] : []),
+        ],
       },
       "goog:loggingPrefs": { browser: "ALL" },
       "wdio:tauriServiceOptions": {

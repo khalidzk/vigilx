@@ -6,6 +6,7 @@ import { FilesIcon, MonitorIcon, SettingsIcon, TerminalIcon, TransferIcon } from
 interface IconRailProps {
   active?: "terminal" | "files" | "monitor" | "transfer" | "settings";
   onSelect?: (id: "terminal" | "files" | "transfer") => void;
+  onSettings?: () => void;
 }
 
 const IconRail: Component<IconRailProps> = (props) => {
@@ -43,7 +44,13 @@ const IconRail: Component<IconRailProps> = (props) => {
       <div class="icon-rail-group bottom">
         <For each={bottom}>
           {(item) => (
-            <button class="rail-btn" title={t(item.label)} type="button">
+            <button
+              class="rail-btn"
+              title={t(item.label)}
+              type="button"
+              data-testid="rail-settings"
+              onClick={() => props.onSettings?.()}
+            >
               <item.icon />
             </button>
           )}

@@ -3,4 +3,8 @@
 /**
  * 连接结果。
  */
-export type ConnectResult = { sessionId: string, host: string, port: number, user: string, };
+export type ConnectResult = { sessionId: string, host: string, port: number, user: string, 
+/**
+ * 服务端公钥 OpenSSH 文本；TOFU 首次信任或变更校验后由 Rust 返回。
+ */
+hostKey: string | null, };

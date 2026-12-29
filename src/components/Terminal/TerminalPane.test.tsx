@@ -9,11 +9,23 @@ const xtermMocks = vi.hoisted(() => ({
   createTerminal: vi.fn(),
   createFitAddon: vi.fn(),
   createWebglAddon: vi.fn(),
+  createSearchAddon: vi.fn(function SearchAddonMock(this: {
+    activate: ReturnType<typeof vi.fn>;
+    dispose: ReturnType<typeof vi.fn>;
+    findNext: ReturnType<typeof vi.fn>;
+    findPrevious: ReturnType<typeof vi.fn>;
+  }) {
+    this.activate = vi.fn();
+    this.dispose = vi.fn();
+    this.findNext = vi.fn();
+    this.findPrevious = vi.fn();
+  }),
 }));
 
 vi.mock("@xterm/xterm", () => ({ Terminal: xtermMocks.createTerminal }));
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: xtermMocks.createFitAddon }));
 vi.mock("@xterm/addon-webgl", () => ({ WebglAddon: xtermMocks.createWebglAddon }));
+vi.mock("@xterm/addon-search", () => ({ SearchAddon: xtermMocks.createSearchAddon }));
 
 interface TestBackend extends TerminalBackend {
   emitOutput: (event: { channelId: number; dataBase64: string; stderr: boolean }) => void;
@@ -55,6 +67,8 @@ describe("TerminalPane", () => {
     attachCustomKeyEventHandler: ReturnType<typeof vi.fn>;
     getSelection: ReturnType<typeof vi.fn>;
     input: ReturnType<typeof vi.fn>;
+    onWriteParsed: ReturnType<typeof vi.fn>;
+    registerLinkProvider: ReturnType<typeof vi.fn>;
   };
   let fitAddon: { fit: ReturnType<typeof vi.fn>; proposeDimensions: ReturnType<typeof vi.fn> };
   let webglAddon: {
@@ -76,6 +90,11 @@ describe("TerminalPane", () => {
       write: vi.fn(),
       resize: vi.fn(),
       dispose: vi.fn(),
+      onWriteParsed: vi.fn((handler: () => void) => {
+        handler();
+        return { dispose: () => undefined };
+      }),
+      registerLinkProvider: vi.fn(),
       onData: vi.fn((handler: (data: string) => void) => {
         dataHandler = handler;
         return () => undefined;

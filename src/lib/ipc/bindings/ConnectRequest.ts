@@ -24,4 +24,8 @@ proxyKind: string | null, proxyAddress: string | null, proxyPort: number | null,
 /**
  * 跳板链，按"离客户端最近 → 离目标最近"排序
  */
-jumpHosts: Array<ConnectHop>, };
+jumpHosts: Array<ConnectHop>, 
+/**
+ * 用户明确接受的新公钥；缺省视为未接受，兼容旧调用方。
+ */
+acceptedHostKey: string | null, };

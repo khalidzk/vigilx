@@ -1,6 +1,7 @@
 pub mod audit;
 pub mod commands;
 pub mod credentials;
+pub mod diagnostics;
 pub mod ipc;
 pub mod sessions;
 pub mod ssh_sessions;
@@ -40,6 +41,8 @@ pub fn run() {
             )?)));
             app.manage(AppState::new(DEFAULT_CAPACITY)?);
             app.manage(CredentialState::new(Arc::new(KeyringCredentialStore)));
+            let diagnostics_dir = app.path().app_local_data_dir()?.join("diagnostics");
+            app.manage(Arc::new(diagnostics::Diagnostics::open(&diagnostics_dir)?));
             let audit_path = app.path().app_local_data_dir()?.join("audit");
             let audit = Arc::new(audit::AuditLogger::open(&audit_path.join("audit.jsonl"))?);
             app.manage(ssh_sessions::SshSessions {
@@ -55,6 +58,10 @@ pub fn run() {
     if let Err(error) = builder
         .invoke_handler(tauri::generate_handler![
             commands::system::app_info,
+            commands::system::data_dir,
+            commands::diagnostics::diagnostics_set_enabled,
+            commands::diagnostics::diagnostics_status,
+            commands::diagnostics::diagnostics_clear,
             commands::monitor::get_monitor_snapshot,
             commands::collect::collect_monitor,
             commands::update::check_for_updates,

@@ -147,5 +147,6 @@ export async function resolveConnectRequest(
     proxyAddress: record.proxyAddress,
     proxyPort: record.proxyPort,
     jumpHosts,
+    acceptedHostKey: null,
   };
 }

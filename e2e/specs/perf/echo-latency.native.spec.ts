@@ -25,7 +25,7 @@ describe("echo latency probe", () => {
     await $('[data-testid="host-secret"]').setValue("dev-only-placeholder");
     await $('button[type="submit"]').click();
     await browser.waitUntil(
-      async () => (await $('[data-testid="terminal-status"]').getText()).includes("已连接"),
+      async () => (await $('[data-testid="terminal-status"]').getAttribute("data-status")) === "connected",
     );
 
     const stats = await browser.execute(async () => {

@@ -31,6 +31,9 @@ pub struct ConnectRequest {
     pub proxy_port: Option<u16>,
     /// 跳板链，按"离客户端最近 → 离目标最近"排序
     pub jump_hosts: Vec<ConnectHop>,
+    /// 用户明确接受的新公钥；缺省视为未接受，兼容旧调用方。
+    #[serde(default)]
+    pub accepted_host_key: Option<String>,
 }
 
 /// 跳板链的一跳。
@@ -55,6 +58,9 @@ pub struct ConnectResult {
     pub host: String,
     pub port: u16,
     pub user: String,
+    /// 服务端公钥 OpenSSH 文本；TOFU 首次信任或变更校验后由 Rust 返回。
+    #[serde(default)]
+    pub host_key: Option<String>,
 }
 
 /// 一次 exec 的结果。

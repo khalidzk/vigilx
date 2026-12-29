@@ -27,7 +27,7 @@ describe("ssh client", () => {
 
   it("maps every command to its snake_case ipc name with camelCase args", async () => {
     invokeMock.mockResolvedValue(undefined);
-    const request = { host: "h", port: 22, user: "u", authKind: "password", secret: "x", keyPath: null, proxyKind: null, proxyAddress: null, proxyPort: null, jumpHosts: [] };
+    const request = { host: "h", port: 22, user: "u", authKind: "password", secret: "x", keyPath: null, proxyKind: null, proxyAddress: null, proxyPort: null, jumpHosts: [], acceptedHostKey: null };
     await connectSsh(request);
     await execSsh("s1", "uptime");
     await openPty("s1", 120, 40);

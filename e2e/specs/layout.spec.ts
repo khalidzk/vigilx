@@ -22,4 +22,20 @@ describe("app shell layout", () => {
       assert.equal(overflow.vertical, false, `vertical overflow at ${width}x${height}`);
     }
   });
+
+  it("hides and restores workbench panels without page overflow", async () => {
+    await browser.url("/");
+    await browser.waitUntil(async () => Boolean(await $('[data-testid="toggle-host-panel"]')));
+    await $('[data-testid="toggle-host-panel"]').click();
+    await browser.waitUntil(async () => Boolean(await $(".app-shell.host-panel-hidden")));
+    await $('[data-testid="toggle-monitor-panel"]').click();
+    await browser.waitUntil(async () => Boolean(await $(".app-shell.monitor-panel-hidden")));
+    const overflow = await browser.execute(() => {
+      const root = document.scrollingElement as HTMLElement | null;
+      return root ? root.scrollWidth > root.clientWidth || root.scrollHeight > root.clientHeight : true;
+    });
+    assert.equal(overflow, false);
+    await $('[data-testid="toggle-host-panel"]').click();
+    await $('[data-testid="toggle-monitor-panel"]').click();
+  });
 });

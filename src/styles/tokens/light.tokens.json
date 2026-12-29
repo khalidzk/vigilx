@@ -13,6 +13,12 @@
     "muted": { "$value": "#59606b" }
   },
   "accent": { "$value": "#2563eb" },
+  "overlay": {
+    "bg": { "$value": "rgba(0, 0, 0, 0.32)" }
+  },
+  "shadow": {
+    "float": { "$value": "0 12px 32px rgba(0, 0, 0, 0.08)" }
+  },
   "status": {
     "success": { "$value": "#1a7f37" },
     "warn": { "$value": "#9a6700" },

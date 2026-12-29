@@ -15,6 +15,18 @@ export function getErrorCode(error: unknown): string | null {
   return null;
 }
 
+export interface HostKeyReport {
+  stored: string;
+  presented: string;
+}
+
+/** Rust message 契约：`stored <old>, server presented <new>`；解析失败返回 null。 */
+export function parseHostKeyChanged(error: unknown): HostKeyReport | null {
+  const message = messageOf(error);
+  const match = message.match(/stored\s+(.+?),\s*server presented\s+(.+)$/);
+  return match ? { stored: match[1], presented: match[2] } : null;
+}
+
 function paramsOf(error: unknown): Record<string, unknown> {
   if (typeof error === "object" && error !== null && "params" in error) {
     const params = (error as VigilxErrorLike).params;

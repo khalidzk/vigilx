@@ -15,10 +15,16 @@ export function createSettingsService(storage: SettingsStorage, initial: Setting
   return {
     settings,
     async update(patch) {
+      const previous = settings();
       const merged = { ...settings(), ...patch };
       const parsed = parseSettings(merged);
       setSettings(parsed.settings);
-      await storage.save(parsed.settings);
+      try {
+        await storage.save(parsed.settings);
+      } catch (error) {
+        setSettings(previous);
+        throw error;
+      }
       return parsed.rejected;
     },
     async load() {
