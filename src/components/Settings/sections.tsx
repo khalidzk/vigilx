@@ -4,6 +4,7 @@ import type { JSX } from "@solidjs/web";
 import { useI18n, type MessageKey } from "../../lib/i18n";
 import { useSettingsService } from "../../lib/settings/provider";
 import { getDataDir, getAppInfo } from "../../lib/ipc/system";
+import { hostRepository } from "../../lib/hosts/repository";
 
 /** 行式表单容器：标题 + 灰色说明 + 右侧控件（设置中心信息架构基准）。 */
 export function SettingsRow(props: { titleKey: MessageKey; hintKey?: MessageKey; children: JSX.Element }): JSX.Element {
@@ -86,6 +87,9 @@ export const GeneralSection: Component = () => {
   const { update, rejected, savedTick, saveFailed } = useSaveFeedback();
   const service = useSettingsService();
   const [dataDir, setDataDir] = createSignal<string | null>(null);
+  const [clearState, setClearState] = createSignal<"idle" | "confirm" | "done" | "failed">("idle");
+  const [clearResult, setClearResult] = createSignal<{ count: number; failed: string[] }>({ count: 0, failed: [] });
+  const [clearing, setClearing] = createSignal(false);
   createEffect(
     () => 1,
     () => {
@@ -123,6 +127,60 @@ export const GeneralSection: Component = () => {
           {dataDir() ?? "—"}
         </code>
       </SettingsRow>
+      <SettingsRow titleKey="settings.general.clearCredentials" hintKey="settings.general.clearCredentialsHint">
+        <Show
+          when={clearState() === "confirm"}
+          fallback={
+            <button
+              type="button"
+              class="settings-mini-btn"
+              data-testid="clear-credentials"
+              disabled={clearing()}
+              onClick={() => setClearState("confirm")}
+            >
+              {t("settings.general.clearCredentialsButton")}
+            </button>
+          }
+        >
+          <div class="settings-clear-confirm" data-testid="clear-credentials-confirm-row">
+            <button
+              type="button"
+              class="settings-mini-btn"
+              data-testid="clear-credentials-cancel"
+              disabled={clearing()}
+              onClick={() => setClearState("idle")}
+            >
+              {t("common.cancel")}
+            </button>
+            <button
+              type="button"
+              class="settings-mini-btn danger"
+              data-testid="clear-credentials-confirm"
+              disabled={clearing()}
+              onClick={() => {
+                setClearing(true);
+                void hostRepository
+                  .clearAllCredentials()
+                  .then((result) => {
+                    setClearResult({ count: result.deleted, failed: result.failed });
+                    setClearState(result.failed.length > 0 ? "failed" : "done");
+                  })
+                  .catch(() => setClearState("failed"))
+                  .finally(() => setClearing(false));
+              }}
+            >
+              {t("settings.general.clearCredentialsButton")}
+            </button>
+          </div>
+        </Show>
+      </SettingsRow>
+      <Show when={clearState() === "done" || clearState() === "failed"}>
+        <p class="settings-row-hint" role="status" data-testid="clear-credentials-result">
+          {clearState() === "done"
+            ? t("settings.general.clearCredentialsDone", { count: clearResult().count })
+            : t("settings.general.clearCredentialsFailed", { names: clearResult().failed.join(", ") })}
+        </p>
+      </Show>
       <SaveBadge rejected={rejected()} savedTick={savedTick()} saveFailed={saveFailed()} />
     </div>
   );

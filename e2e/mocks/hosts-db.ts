@@ -35,5 +35,6 @@ export async function hostDatabase() {
     async createHost() {},
     async updateHost() {},
     async deleteHost() {},
+    async clearCredentialRef() {},
   };
 }

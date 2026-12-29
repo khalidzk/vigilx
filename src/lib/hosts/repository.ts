@@ -17,6 +17,8 @@ export interface HostsRepository {
   createHost(record: HostRecord, secret: string): Promise<void>;
   updateHost(record: HostRecord, secret: string | null): Promise<void>;
   deleteHost(record: HostRecord): Promise<void>;
+  /** 清除全部凭据：keyring 删除失败的主机保留引用，不产生“记录在但凭据已丢”。 */
+  clearAllCredentials(): Promise<{ deleted: number; failed: string[] }>;
 }
 
 export interface CredentialAccess {
@@ -93,6 +95,24 @@ export function createHostsRepository(
         await credentials.delete(record.credentialRef).catch(() => undefined);
       }
       await db.deleteHost(record.id);
+    },
+    async clearAllCredentials() {
+      const db = await database();
+      const hosts = await db.listHosts();
+      let deleted = 0;
+      const failed: string[] = [];
+      for (const record of hosts) {
+        const credentialRef = record.credentialRef;
+        if (!credentialRef) continue;
+        try {
+          await credentials.delete(credentialRef);
+          await db.clearCredentialRef(record.id);
+          deleted += 1;
+        } catch {
+          failed.push(record.name);
+        }
+      }
+      return { deleted, failed };
     },
   };
 }
