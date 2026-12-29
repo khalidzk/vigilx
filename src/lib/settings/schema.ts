@@ -49,6 +49,12 @@ export interface Settings {
       screen: boolean;
       snapshot: boolean;
     };
+    approval: {
+      /** 用户追加只读命令白名单；危险核心固定且优先。 */
+      readOnlyAllowlist: string[];
+      /** 多机矩阵并发上限（ADR-0008）。 */
+      maxConcurrent: number;
+    };
   };
 }
 
@@ -68,7 +74,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   connection: { autoReconnect: true, reconnectDelayMs: 2000, maxReconnectAttempts: 3 },
   workbench: { hostPanelHidden: false, monitorPanelHidden: false },
-  ai: { context: { screen: false, snapshot: false } },
+  ai: { context: { screen: false, snapshot: false }, approval: { readOnlyAllowlist: [], maxConcurrent: 5 } },
 };
 
 const LOCALES = new Set(["auto", "zh-CN", "en-US"]);
@@ -162,6 +168,25 @@ export function parseSettings(input: unknown): { settings: Settings; rejected: s
   const aiSnapshot = typeof aiContext.snapshot === "boolean" ? aiContext.snapshot : DEFAULT_SETTINGS.ai.context.snapshot;
   if (aiContext.snapshot !== undefined && typeof aiContext.snapshot !== "boolean") rejected.push("ai.context.snapshot");
 
+  const aiApproval = isRecord(ai.approval) ? ai.approval : {};
+  const maxConcurrent = Math.round(numberIn(aiApproval.maxConcurrent, DEFAULT_SETTINGS.ai.approval.maxConcurrent, 1, 16));
+  if (aiApproval.maxConcurrent !== undefined && maxConcurrent !== aiApproval.maxConcurrent) rejected.push("ai.approval.maxConcurrent");
+  const allowlistInvalidShape = aiApproval.readOnlyAllowlist !== undefined && !Array.isArray(aiApproval.readOnlyAllowlist);
+  const rawAllowlist = Array.isArray(aiApproval.readOnlyAllowlist) ? aiApproval.readOnlyAllowlist : [];
+  const readOnlyAllowlist: string[] = [];
+  let allowlistRejected = false;
+  for (const entry of rawAllowlist) {
+    if (typeof entry !== "string" || entry.trim() === "" || entry.length > 128 || readOnlyAllowlist.length >= 32) {
+      allowlistRejected = true;
+      continue;
+    }
+    const normalized = entry.trim();
+    if (!readOnlyAllowlist.includes(normalized)) readOnlyAllowlist.push(normalized);
+  }
+  if (allowlistInvalidShape || allowlistRejected) {
+    rejected.push("ai.approval.readOnlyAllowlist");
+  }
+
   return {
     settings: {
       locale,
@@ -173,7 +198,10 @@ export function parseSettings(input: unknown): { settings: Settings; rejected: s
       monitor: { intervalMs, processIntervalMs, diskIntervalMs, systemIntervalMs, maxConcurrentSessions },
       connection: { autoReconnect, reconnectDelayMs, maxReconnectAttempts },
       workbench: { hostPanelHidden, monitorPanelHidden },
-      ai: { context: { screen: aiScreen, snapshot: aiSnapshot } },
+      ai: {
+        context: { screen: aiScreen, snapshot: aiSnapshot },
+        approval: { readOnlyAllowlist, maxConcurrent },
+      },
     },
     rejected,
   };

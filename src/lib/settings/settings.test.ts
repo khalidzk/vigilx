@@ -92,4 +92,43 @@ describe("settings", () => {
     expect(bad.settings.ai.context).toEqual({ screen: false, snapshot: false });
     expect(bad.rejected).toEqual(["ai.context.screen", "ai.context.snapshot"]);
   });
+
+  it("validates AI approval settings and normalizes the read-only allowlist", () => {
+    expect(DEFAULT_SETTINGS.ai.approval).toEqual({ readOnlyAllowlist: [], maxConcurrent: 5 });
+    const normalized = parseSettings({
+      ai: {
+        approval: {
+          readOnlyAllowlist: ["  nginx -t ", "nginx -t", "Systemctl status ssh"],
+          maxConcurrent: 16,
+        },
+      },
+    });
+    expect(normalized.settings.ai.approval).toEqual({
+      readOnlyAllowlist: ["nginx -t", "Systemctl status ssh"],
+      maxConcurrent: 16,
+    });
+    expect(normalized.rejected).toEqual([]);
+
+    const deduped = parseSettings({ ai: { approval: { readOnlyAllowlist: ["nginx -t", " nginx -t "] } } });
+    expect(deduped.settings.ai.approval.readOnlyAllowlist).toEqual(["nginx -t"]);
+    expect(deduped.rejected).toEqual([]);
+
+    const bad = parseSettings({
+      ai: {
+        approval: {
+          readOnlyAllowlist: "cat",
+          maxConcurrent: 17,
+        },
+      },
+    });
+    expect(bad.settings.ai.approval).toEqual({ readOnlyAllowlist: [], maxConcurrent: 5 });
+    expect(bad.rejected).toEqual(["ai.approval.maxConcurrent", "ai.approval.readOnlyAllowlist"]);
+
+    const bounded = parseSettings({
+      ai: { approval: { readOnlyAllowlist: Array.from({ length: 33 }, (_, index) => `cmd-${index}`), maxConcurrent: 0 } },
+    });
+    expect(bounded.settings.ai.approval.readOnlyAllowlist).toHaveLength(32);
+    expect(bounded.settings.ai.approval.maxConcurrent).toBe(5);
+    expect(bounded.rejected).toEqual(["ai.approval.maxConcurrent", "ai.approval.readOnlyAllowlist"]);
+  });
 });
