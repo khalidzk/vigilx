@@ -135,3 +135,9 @@ Edge/Stable 发布完成后，必须验证 `daily.json` / `stable.json` 的下�
 
 pre-push 的 stdin 是 ref 更新记录，不是传给测试工具的输入；业务子进程必须看到 EOF。不要假设“钩子没用 `$@`”就一定安全，stdin 继承同样会污染 CLI 解析。
 证据：首次推送新分支时 pre-push 前面全部绿，WDIO 却报 `spec file(s) ... refs/heads/codex/m1-s4-prc ... not found`；pre-commit 无这份 stdin 所以复现不了。执行点：`.githooks/pre-push` 开头 `exec </dev/null`。Seen 1× (2026-12-25)。
+
+## 22. SQLite 多连接必须 WAL + busy_timeout，"database is locked" 是并发根因不是偶发
+
+多个业务库各自 `Database.load` 且无并发参数时，启动期 settings 读与主机写会在默认 journal 模式下争锁，触发 `SQLITE_BUSY (code 5)`。原生 E2E 在 CI 慢盘时序下必现，本机快盘靠侥幸通过——这不是 flaky，是缺并发配置的根因缺陷。规则：所有 SQLite 访问走共享连接池，加载后统一 `PRAGMA journal_mode=WAL`（读写不互锁）+ `PRAGMA busy_timeout=5000`（写锁等待而非立即报错）。
+证据：PR #38 windows-native 两次失败，日志 `failed error returned from database: (code: 5) database is locked`（host-save 后 host-item 不出现）；修复 = `src/lib/ipc/sqlite.ts` 共享 `vigilxDatabase()` + WAL/busy_timeout，hosts/settings/history 三库统一接入；原生 E2E 连跑 3 次稳定通过。
+执行点：`src/lib/ipc/sqlite.ts`（唯一 SQLite 加载入口）+ `sqlite.test.ts`（共享/WAL/busy_timeout/失败重试）；新增业务库必须复用 `vigilxDatabase()`，不得再各自 `Database.load`。Seen 1× (2026-12-29)。
