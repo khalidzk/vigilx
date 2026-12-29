@@ -38,14 +38,15 @@
 | 工具 | 作用 | 风险级 |
 |---|---|---|
 | `host.facts.get` | 读主机事实 | 只读 |
-| `monitor.snapshot` | 当前监控快照 | 只读 |
+| `monitor.snapshot(sessionId)` | 按会话采集当前监控快照（实现细节 2026-12-29 固化，复用 collect_monitor 同源路径） | 只读 |
 | `terminal.screen.read` | 最近 N 行屏幕 | 只读（用户可关） |
 | `logs.tail` | 日志片段 | 只读 |
-| `snippet.search` | 检索片段库 | 只读 |
 | `shell.exec` | 执行命令 | 按命令分级 |
 | `sftp.read` / `sftp.write` | 读 / 写文件 | 读只读；写需审批 |
 | `hosts.select` | 选目标主机组 | 只读 |
 
+- `snippet.search` 暂缓：片段库当前无 PRD requirement 且未实现；待维护者为片段库立项后再加入 AI 工具注册表。
+- RDP 工具随 RDP 切片（PRD-RDP-001…005）实现后加入，不在核心工具首版虚标。
 - 每个工具有 Zod / serde schema；AI 返回的工具调用必须通过 schema 校验才执行。
 - 工具结果回填对话；`shell.exec` 结果含退出码 / 耗时 / 截断输出。
 
@@ -59,6 +60,7 @@
 
 - 复用 `src/lib/terminal/dangerous.ts` 的危险判定（M1 已含防火墙 / 删表）；分级规则可配置（settings schema）。
 - 审批卡 Enter 执行一次 / A 本会话允许 / Esc 拒绝；所有审批决策进审计（含审批 ID）。
+- 聊天面板 UI 属 S4：先接审批卡、工具执行器与对话循环，再做上下文注入开关 UI；审批 / 脱敏 / 密钥路径按 security-reviewed 处理。
 - 多机矩阵（PRD-AI-005）：勾选主机 → AI 按主机分组生成计划 → 一次审批 → 并发执行（默认 5，可配）→ 结果矩阵（状态 / 退出码 / 耗时 / 输出），差异高亮。
 
 ### 3.5 发送前脱敏（S5，PRD-AI-006）

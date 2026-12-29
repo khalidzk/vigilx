@@ -22,13 +22,13 @@
 ## S3 · 结构化工具集（PRD-AI-003）
 
 1. `src/lib/ai/tools.ts`：工具 schema（类型化参数）+ 注册表；`src-tauri/src/ai/tools.rs` 同名 schema（serde）。
-2. 工具执行器：facts / snapshot / screen / logs / snippets / shell.exec（走审批）/ sftp.read-write / hosts.select。
+2. 工具执行器：facts / snapshot / screen / logs / shell.exec（走审批）/ sftp.read-write / hosts.select；`snippet.search` 暂缓待片段库立项，RDP 工具随 RDP 切片。
 3. `ai://tool-call` 事件与结果回填；schema 校验失败拒绝执行。
 
-## S4 · 三级审批 + 多机（PRD-AI-004 / 005）
+## S4 · 审批 + 聊天面板 + 多机（PRD-AI-004 / 005）
 
 1. `src/lib/ai/approval.ts`：分级判定（复用 dangerous.ts）+ settings `ai.approval`。
-2. 审批卡 UI（Enter/A/Esc）+ `ai://approval` + 审批 ID 贯穿审计（`ai_approval`）。
+2. 聊天面板 UI：接对话循环、流式增量、工具执行器（host / UI）与上下文开关；先支持 shell.exec 审批卡（Enter 执行一次 / A 本会话允许 / Esc 拒绝）+ `ai://approval` + 审批 ID 贯穿审计（`ai_approval`）。
 3. 多机矩阵：计划 → 一次审批 → 并发执行（默认 5）→ 矩阵结果 + 差异高亮。
 
 ## S5 · 脱敏（PRD-AI-006）
