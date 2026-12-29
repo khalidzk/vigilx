@@ -1,4 +1,5 @@
 import type { AuthKind, HostGroup, HostRecord, ProxyKind } from "../hosts/model";
+import { vigilxDatabase } from "./sqlite";
 
 /** tauri-plugin-sql 的最小执行面（便于测试注入）。 */
 export interface SqlExecutor {
@@ -112,13 +113,7 @@ export function createHostDatabase(executor: SqlExecutor) {
 
 export type HostsDatabase = ReturnType<typeof createHostDatabase>;
 
-let executorPromise: Promise<SqlExecutor> | null = null;
-
-/** 生产入口：动态加载 tauri-plugin-sql（懒加载，浏览器 E2E / 测试中可 mock）。 */
+/** 生产入口：共享 SQLite 连接池（WAL + busy_timeout）；浏览器 E2E / 测试由 alias 替换整个模块。 */
 export async function hostDatabase(): Promise<HostsDatabase> {
-  executorPromise ??= (async () => {
-    const { default: Database } = await import("@tauri-apps/plugin-sql");
-    return (await Database.load(HOSTS_DATABASE_URL)) as unknown as SqlExecutor;
-  })();
-  return createHostDatabase(await executorPromise);
+  return createHostDatabase(await vigilxDatabase());
 }
