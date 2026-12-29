@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createI18n, I18nProvider } from "../../lib/i18n";
 import AiSection from "./AiSection";
 import { providersService } from "../../lib/ai/providers";
+import { createSettingsService } from "../../lib/settings/service";
+import { SettingsProvider } from "../../lib/settings/provider";
+import { MemoryStorage } from "../../lib/settings/storage";
 
 vi.mock("../../lib/ai/providers", () => ({
   providersService: {
@@ -15,9 +18,12 @@ vi.mock("../../lib/ai/providers", () => ({
 }));
 
 function renderSection() {
+  const service = createSettingsService(new MemoryStorage());
   return render(() => (
     <I18nProvider i18n={createI18n("zh-CN")}>
-      <AiSection />
+      <SettingsProvider service={service}>
+        <AiSection />
+      </SettingsProvider>
     </I18nProvider>
   ));
 }
@@ -102,5 +108,19 @@ describe("AiSection", () => {
       expect(getByTestId("ai-test-result").getAttribute("data-ok")).toBe("false"),
     );
     expect(getByTestId("ai-test-result").textContent).toContain("凭据存储失败");
+  });
+
+  it("persists AI context gates and approval concurrency", async () => {
+    const { getByTestId } = renderSection();
+    await vi.waitFor(() => expect(getByTestId("settings-ai-context-screen")).toBeTruthy());
+    const screenToggle = getByTestId("settings-ai-context-screen") as HTMLInputElement;
+    expect(screenToggle.checked).toBe(false);
+    screenToggle.checked = true;
+    screenToggle.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => expect((getByTestId("settings-ai-context-screen") as HTMLInputElement).checked).toBe(true));
+    const concurrency = getByTestId("settings-ai-max-concurrent") as HTMLInputElement;
+    concurrency.value = "8";
+    concurrency.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => expect((getByTestId("settings-ai-max-concurrent") as HTMLInputElement).value).toBe("8"));
   });
 });

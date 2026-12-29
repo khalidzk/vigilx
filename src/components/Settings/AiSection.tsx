@@ -5,12 +5,15 @@ import { describeError } from "../../lib/ipc/errors";
 import { providersService } from "../../lib/ai/providers";
 import { validateAiProviderInput, type AiProvider, type AiProviderInput, type AiProviderFieldErrors } from "../../lib/ai/model";
 import { SettingsRow } from "./sections";
+import { useSettingsService } from "../../lib/settings/provider";
+import type { Settings } from "../../lib/settings/schema";
 
 const EMPTY_INPUT: AiProviderInput = { name: "", protocol: "openai", baseUrl: "", model: "", apiKey: "" };
 
 /** AI 供应商（PRD-AI-001/007）：BYOK；密钥只进 keyring，保存后不回显。 */
 const AiSection: Component = () => {
   const { t, hasMessage } = useI18n();
+  const settings = useSettingsService();
   const [providers, setProviders] = createSignal<AiProvider[]>([]);
   const [editingId, setEditingId] = createSignal<string | null>(null);
   const [formOpen, setFormOpen] = createSignal(false);
@@ -84,6 +87,12 @@ const AiSection: Component = () => {
   };
 
   const errorText = (key?: string) => (key ? t(key as MessageKey) : "");
+  const context = () => settings.settings().ai.context;
+  const approval = () => settings.settings().ai.approval;
+  const updateContext = (patch: Partial<Settings["ai"]["context"]>) =>
+    void settings.update({ ai: { ...settings.settings().ai, context: { ...context(), ...patch } } });
+  const updateApproval = (patch: Partial<Settings["ai"]["approval"]>) =>
+    void settings.update({ ai: { ...settings.settings().ai, approval: { ...approval(), ...patch } } });
 
   return (
     <div data-testid="settings-section-ai">
@@ -156,6 +165,44 @@ const AiSection: Component = () => {
           {testResult()!.text}
         </p>
       </Show>
+      <SettingsRow titleKey="settings.ai.contextScreen" hintKey="settings.ai.contextScreenHint">
+        <input
+          type="checkbox"
+          data-testid="settings-ai-context-screen"
+          checked={context().screen}
+          aria-label={t("settings.ai.contextScreen")}
+          onChange={(event) => updateContext({ screen: event.currentTarget.checked })}
+        />
+      </SettingsRow>
+      <SettingsRow titleKey="settings.ai.contextSnapshot" hintKey="settings.ai.contextSnapshotHint">
+        <input
+          type="checkbox"
+          data-testid="settings-ai-context-snapshot"
+          checked={context().snapshot}
+          aria-label={t("settings.ai.contextSnapshot")}
+          onChange={(event) => updateContext({ snapshot: event.currentTarget.checked })}
+        />
+      </SettingsRow>
+      <SettingsRow titleKey="settings.ai.maxConcurrent" hintKey="settings.ai.maxConcurrentHint">
+        <input
+          type="number"
+          min="1"
+          max="16"
+          step="1"
+          data-testid="settings-ai-max-concurrent"
+          value={approval().maxConcurrent}
+          aria-label={t("settings.ai.maxConcurrent")}
+          onChange={(event) => updateApproval({ maxConcurrent: Number(event.currentTarget.value) })}
+        />
+      </SettingsRow>
+      <SettingsRow titleKey="settings.ai.readOnlyAllowlist" hintKey="settings.ai.readOnlyAllowlistHint">
+        <textarea
+          data-testid="settings-ai-allowlist"
+          value={approval().readOnlyAllowlist.join("\n")}
+          aria-label={t("settings.ai.readOnlyAllowlist")}
+          onChange={(event) => updateApproval({ readOnlyAllowlist: event.currentTarget.value.split("\n").map((line) => line.trim()).filter(Boolean) })}
+        />
+      </SettingsRow>
     </div>
   );
 };
