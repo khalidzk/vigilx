@@ -12,8 +12,12 @@ import {
   type ToolSpec,
 } from "../../lib/ipc/ai";
 import { getCredential } from "../../lib/ipc/credentials";
+import { connectSsh } from "../../lib/ipc/ssh";
+import { hostRepository, resolveConnectRequest } from "../../lib/hosts/repository";
+import type { HostRecord } from "../../lib/hosts/model";
 import { providersService } from "../../lib/ai/providers";
 import { runConversation } from "../../lib/ai/conversation";
+import { runMatrix, type MatrixResult, type MatrixTarget } from "../../lib/ai/matrix";
 import { createApprovalCoordinator } from "../../lib/ai/approval-coordinator";
 import { useSettingsService } from "../../lib/settings/provider";
 import ApprovalCard from "./ApprovalCard";
@@ -44,6 +48,10 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
   const [error, setError] = createSignal<string | null>(null);
   const [specs, setSpecs] = createSignal<ToolSpec[]>([]);
   const [pendingApprovals, setPendingApprovals] = createSignal<ReturnType<typeof approvals.pending>>([]);
+  const [hosts, setHosts] = createSignal<HostRecord[]>([]);
+  const [selectedHostIds, setSelectedHostIds] = createSignal<Set<string>>(new Set());
+  const [matrixResults, setMatrixResults] = createSignal<MatrixResult[]>([]);
+  const [matrixBusy, setMatrixBusy] = createSignal(false);
   let activeRequestId: string | null = null;
   let streamingMessageId: string | null = null;
   let streamingText = "";
@@ -72,6 +80,7 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
       unlistenStream = fn;
     });
     void aiToolSpecs().then(setSpecs, () => setSpecs([]));
+    void hostRepository.listHosts().then(setHosts, () => setHosts([]));
   });
   onCleanup(() => unlistenStream?.());
 
@@ -121,6 +130,27 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
           },
           approve: (call) => approvals.request(call),
           executeHost: async (call, approvalId) => {
+            const selected = selectedHostIds();
+            if (call.name === "shell_exec" && selected.size > 1) {
+              const targets = await connectTargets([...selected]);
+              const maxConcurrent = settingsService.settings().ai.approval.maxConcurrent;
+              setMatrixBusy(true);
+              const results = await runMatrix(
+                {
+                  approve: (hostCall) => approvals.request(hostCall),
+                  execute: (hostCall, hostApprovalId) => aiToolExecute(hostCall, hostApprovalId),
+                  maxConcurrent,
+                },
+                call,
+                targets,
+              );
+              setMatrixResults(results);
+              setMatrixBusy(false);
+              const summary = results
+                .map((r) => `${r.hostname}: ${r.status}${r.exitCode !== null ? ` (exit=${r.exitCode})` : ""}`)
+                .join("\n");
+              return { callId: call.id, output: summary, truncated: false, exitCode: null, durationMs: null };
+            }
             const outcome = await aiToolExecute(call, approvalId);
             setMessages((current) => [
               ...current,
@@ -149,6 +179,28 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
     }
   };
 
+  const connectTargets = async (hostIds: string[]): Promise<MatrixTarget[]> => {
+    const all = hosts();
+    const targets: MatrixTarget[] = [];
+    for (const hostId of hostIds) {
+      const record = all.find((h) => h.id === hostId);
+      if (!record) continue;
+      const request = await resolveConnectRequest(record, undefined, all);
+      const result = await connectSsh(request);
+      targets.push({ hostId: record.id, hostname: record.name, sessionId: result.sessionId });
+    }
+    return targets;
+  };
+
+  const toggleHost = (hostId: string, checked: boolean) => {
+    setSelectedHostIds((current) => {
+      const next = new Set(current);
+      if (checked) next.add(hostId);
+      else next.delete(hostId);
+      return next;
+    });
+  };
+
   return (
     <section class="ai-panel app-panel" data-testid="ai-panel" aria-label={t("ai.panel.title")}>
       <header class="ai-panel-header">
@@ -175,6 +227,47 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
       <For each={pendingApprovals()}>
         {(pending) => <ApprovalCard context={pending.context} onResolve={approvals.resolve} />}
       </For>
+      <Show when={hosts().length > 0}>
+        <details class="ai-target-picker" data-testid="ai-target-picker">
+          <summary>{t("ai.matrix.targets", { count: selectedHostIds().size })}</summary>
+          <div class="ai-target-list">
+            <For each={hosts()}>
+              {(host) => (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={selectedHostIds().has(host.id)}
+                    onChange={(e) => toggleHost(host.id, e.currentTarget.checked)}
+                  />
+                  {host.name}
+                </label>
+              )}
+            </For>
+          </div>
+        </details>
+      </Show>
+      <Show when={matrixBusy()}>
+        <p class="ai-matrix-running" data-testid="ai-matrix-running">{t("ai.matrix.running")}</p>
+      </Show>
+      <Show when={matrixResults().length > 0}>
+        <table class="ai-matrix" data-testid="ai-matrix">
+          <thead>
+            <tr><th>{t("ai.matrix.host")}</th><th>{t("ai.matrix.status")}</th><th>exit</th><th>ms</th></tr>
+          </thead>
+          <tbody>
+            <For each={matrixResults()}>
+              {(row) => (
+                <tr class={`ai-matrix-${row.status}`}>
+                  <td>{row.hostname}</td>
+                  <td>{t(row.status === "success" ? "ai.matrix.ok" : row.status === "denied" ? "ai.matrix.denied" : "ai.matrix.error")}</td>
+                  <td>{row.exitCode ?? "—"}</td>
+                  <td>{row.durationMs ?? "—"}</td>
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </table>
+      </Show>
       <Show when={error()}>
         <p class="ai-error" role="alert" data-testid="ai-error">{error()}</p>
       </Show>

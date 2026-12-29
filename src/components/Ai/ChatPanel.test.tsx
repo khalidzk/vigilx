@@ -18,7 +18,12 @@ vi.mock("../../lib/ipc/ai", () => ({
   onAiStream: vi.fn(async () => () => undefined),
   onAiToolCall: vi.fn(async () => () => undefined),
 }));
-vi.mock("../../lib/ipc/credentials", () => ({ getCredential: vi.fn() }));
+vi.mock("../../lib/ipc/credentials", () => ({ getCredential: vi.fn(), setCredential: vi.fn(), deleteCredential: vi.fn() }));
+vi.mock("../../lib/ipc/ssh", () => ({ connectSsh: vi.fn() }));
+vi.mock("../../lib/hosts/repository", () => ({
+  hostRepository: { listHosts: vi.fn().mockResolvedValue([]) },
+  resolveConnectRequest: vi.fn(),
+}));
 vi.mock("../../lib/ai/providers", () => ({
   providersService: { list: vi.fn(), save: vi.fn(), remove: vi.fn(), test: vi.fn(), testDraft: vi.fn() },
 }));
