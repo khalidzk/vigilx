@@ -5,6 +5,7 @@ import { createRenderEffect, createSignal, onCleanup } from "solid-js";
 import type { Component } from "solid-js";
 import { useI18n } from "../../lib/i18n";
 import { isDangerousCommand } from "../../lib/terminal/dangerous";
+import { registerTerminal } from "../../lib/terminal/screen-registry";
 import {
   createSshTerminalBackend,
   type SshClosedEvent,
@@ -128,6 +129,8 @@ function startTerminalSession(options: TerminalSessionOptions): TerminalSession 
   terminal.loadAddon(searchAddon);
   options.onSearchAddon(searchAddon);
   terminal.open(container);
+  // AI 面板 `terminal.screen.read` 的读取入口（SPEC-0006 §3.3）：只读注册，pane 关闭时注销。
+  const unregisterScreen = registerTerminal(sessionId, terminal);
   // 链接识别（PRD-TERM-004）：URL 可点击 / Enter 打开；键盘导航由 xterm selection 提供。
   terminal.registerLinkProvider({
     provideLinks: (bufferLineNumber, callback) => {
@@ -246,6 +249,7 @@ function startTerminalSession(options: TerminalSessionOptions): TerminalSession 
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    unregisterScreen();
     searchAddon.dispose();
     window.removeEventListener("resize", handleWindowResize);
     for (const unlisten of unlisteners) unlisten();

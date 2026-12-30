@@ -21,6 +21,10 @@ import { runMatrix, type MatrixResult, type MatrixTarget } from "../../lib/ai/ma
 import { createApprovalCoordinator } from "../../lib/ai/approval-coordinator";
 import { redactForProvider } from "../../lib/ai/redact";
 import { createSkillsService, skillsSystemFragment } from "../../lib/ai/skills";
+import { serializeFactsForPrompt } from "../../lib/ai/facts";
+import { selectHosts } from "../../lib/ai/hosts-select";
+import { readScreen } from "../../lib/terminal/screen-registry";
+import { collectHostFacts, getHostFacts } from "../../lib/ipc/facts";
 import { buildContextExport, type ExportApproval } from "../../lib/ai/export";
 import { useSettingsService } from "../../lib/settings/provider";
 import ApprovalCard from "./ApprovalCard";
@@ -36,6 +40,8 @@ interface UiMessage {
   role: "user" | "assistant" | "tool" | "error";
   content: string;
   toolName?: string;
+  /** 回答来源追溯（AI-002）：本次消息涉及哪些上下文来源。 */
+  sources?: string[];
 }
 
 /**
@@ -56,6 +62,7 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
   const [matrixResults, setMatrixResults] = createSignal<MatrixResult[]>([]);
   const [matrixBusy, setMatrixBusy] = createSignal(false);
   const [approvalLog, setApprovalLog] = createSignal<ExportApproval[]>([]);
+  const [sources, setSources] = createSignal<Set<string>>(new Set());
   const skillsService = createSkillsService();
   let activeRequestId: string | null = null;
   let streamingMessageId: string | null = null;
@@ -152,14 +159,32 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
             });
             const rules = settingsService.settings().ai.redaction;
             const enabledSkills = await skillsService.enabledSkills();
-            const fragment = skillsSystemFragment(enabledSkills);
+            const skillFragment = skillsSystemFragment(enabledSkills);
+            const systemParts: string[] = [];
+            if (skillFragment) systemParts.push(skillFragment);
+            if (props.sessionId) {
+              const facts =
+                (await getHostFacts(props.sessionId).catch(() => null)) ??
+                (await collectHostFacts(props.sessionId).catch(() => null));
+              if (facts) {
+                const prompt = serializeFactsForPrompt(facts);
+                systemParts.push(`## Host facts\n\`\`\`json\n${prompt.text}\n\`\`\``);
+              }
+            }
+            const systemContent = systemParts.length > 0 ? redactForProvider(systemParts.join("\n\n"), rules) : null;
+            setSources(() => {
+              const next = new Set<string>();
+              if (skillFragment) next.add("skill");
+              if (systemParts.length > 1 || (systemParts.length === 1 && skillFragment === null)) next.add("facts");
+              return next;
+            });
             const outbound = roundMessages.map((message) => ({
               ...message,
               content: redactForProvider(message.content, rules),
             }));
-            if (fragment) {
+            if (systemContent) {
               const existing = outbound.findIndex((message) => message.role === "system");
-              const systemMessage = { role: "system" as const, content: redactForProvider(fragment, rules) };
+              const systemMessage = { role: "system" as const, content: systemContent };
               if (existing >= 0) outbound[existing] = systemMessage;
               else outbound.unshift(systemMessage);
             }
@@ -175,6 +200,13 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
             } finally {
               unlisten();
             }
+            setMessages((current) => {
+              const lastAssistant = [...current].reverse().find((message) => message.role === "assistant");
+              if (!lastAssistant) return current;
+              return current.map((message) =>
+                message.id === lastAssistant.id ? { ...message, sources: [...sources()] } : message,
+              );
+            });
             return calls;
           },
           approve: (call) => approvals.request(call),
@@ -208,11 +240,25 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
             return outcome;
           },
           executeUi: async (call, logicalName) => {
-            const output = t("ai.tool.uiSide", { name: logicalName });
+            let output: string;
+            if (logicalName === "hosts.select") {
+              const query = typeof call.arguments.query === "string" ? call.arguments.query : undefined;
+              output = JSON.stringify(selectHosts(hosts(), query));
+            } else if (logicalName === "terminal.screen.read") {
+              const lines = typeof call.arguments.lines === "number" ? call.arguments.lines : 200;
+              const screen = props.sessionId ? readScreen(props.sessionId, lines) : null;
+              if (screen === null) {
+                throw { code: "ai.tool.screenUnavailable", message: "terminal screen not available" };
+              }
+              output = screen;
+            } else {
+              throw { code: "ai.tool_unknown", message: `unknown UI tool: ${logicalName}` };
+            }
             setMessages((current) => [
               ...current,
               { id: crypto.randomUUID(), role: "tool", content: output, toolName: logicalName },
             ]);
+            setSources((current) => new Set([...current, "tool"]));
             return { callId: call.id, output, truncated: false, exitCode: null, durationMs: null };
           },
         },
@@ -274,6 +320,14 @@ const ChatPanel: Component<ChatPanelProps> = (props) => {
                 <span class="ai-message-tool">{message.toolName}</span>
               </Show>
               <pre>{message.content}</pre>
+              <Show when={message.sources && message.sources.length > 0}>
+                <span class="ai-message-sources" data-testid="ai-message-sources">
+                  {t("ai.sources.label")}
+                  <For each={message.sources}>
+                    {(source) => <span class="ai-source-tag">{t(`ai.sources.${source}` as Parameters<typeof t>[0])}</span>}
+                  </For>
+                </span>
+              </Show>
             </article>
           )}
         </For>

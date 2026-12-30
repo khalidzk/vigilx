@@ -8,6 +8,7 @@ import ChatPanel from "./ChatPanel";
 import { aiChatStream, aiToolExecute, aiToolSpecs, onAiStream, onAiToolCall } from "../../lib/ipc/ai";
 import { getCredential } from "../../lib/ipc/credentials";
 import { providersService } from "../../lib/ai/providers";
+import { getHostFacts } from "../../lib/ipc/facts";
 
 vi.mock("../../lib/ipc/ai", () => ({
   aiChatStream: vi.fn(),
@@ -32,13 +33,17 @@ vi.mock("../../lib/ai/skills", () => ({
   createSkillsService: () => ({ enabledSkills: vi.fn(async () => []) }),
   skillsSystemFragment: () => null,
 }));
+vi.mock("../../lib/ipc/facts", () => ({
+  getHostFacts: vi.fn(async () => null),
+  collectHostFacts: vi.fn(async () => null),
+}));
 
-function renderPanel() {
+function renderPanel(sessionId?: string) {
   const service = createSettingsService(new MemoryStorage());
   return render(() => (
     <I18nProvider i18n={createI18n("zh-CN")}>
       <SettingsProvider service={service}>
-        <ChatPanel hostname="web-1" />
+        <ChatPanel hostname="web-1" sessionId={sessionId} />
       </SettingsProvider>
     </I18nProvider>
   ));
@@ -151,5 +156,23 @@ describe("ChatPanel", () => {
     expect(clickSpy).toHaveBeenCalled();
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock");
     clickSpy.mockRestore();
+  });
+
+  it("injects host facts into the outbound system prompt and tags the answer with its sources", async () => {
+    vi.mocked(getHostFacts).mockResolvedValue({
+      osPretty: "Debian GNU/Linux 12", osId: "debian", osVersion: "12", kernel: "6.1", arch: "x86_64", virt: "",
+      cpuModel: "vCPU", cpuCores: 2, memTotalBytes: 1024, init: "systemd", pkgManager: "apt", uptimeSeconds: 100,
+      runtimes: [], ports: [], addresses: [], mounts: [], riskyUnits: [], failedUnits: [], users: [],
+      cronCount: null, degraded: [],
+    });
+    const { getByTestId } = renderPanel("s-1");
+    fireEvent.input(getByTestId("ai-input"), { target: { value: "这台机器是什么系统" } });
+    await vi.waitFor(() => expect(getByTestId("ai-send").hasAttribute("disabled")).toBe(false));
+    fireEvent.click(getByTestId("ai-send"));
+    await vi.waitFor(() => expect(aiChatStream).toHaveBeenCalled());
+    const request = vi.mocked(aiChatStream).mock.calls[0][0];
+    const system = request.messages.find((message) => message.role === "system");
+    expect(system?.content).toContain("## Host facts");
+    expect(system?.content).toContain("Debian GNU/Linux 12");
   });
 });
