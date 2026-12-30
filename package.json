@@ -63,7 +63,7 @@
     "@wdio/tauri-plugin": "2.0.0",
     "@wdio/tauri-service": "2.0.0",
     "@xterm/headless": "6.0.0",
-    "ajv": "8.20.0",
+    "ajv": "8.21.0",
     "ajv-formats": "3.0.1",
     "chromedriver": "159.0.3",
     "eslint": "9.39.4",
