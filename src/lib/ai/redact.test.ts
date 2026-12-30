@@ -71,4 +71,33 @@ describe("redactForProvider", () => {
     const once = redactForProvider(`TOKEN=${token}`, allOn);
     expect(redactForProvider(once, allOn)).toBe(once);
   });
+
+  it("masks env-style credentials with underscores in the variable name (B1)", () => {
+    const out = redactForProvider(
+      [
+        `OPENAI_API_KEY=${token}`,
+        `ANTHROPIC_API_KEY=${token}`,
+        `GITHUB_TOKEN=${token}`,
+        `DATABASE_PASSWORD=${token}`,
+        `AWS_SECRET_ACCESS_KEY=${token}`,
+      ].join(" "),
+      allOn,
+    );
+    expect(out).not.toContain(token);
+    expect(out.match(/<redacted>/g)?.length).toBe(5);
+  });
+
+  it("masks lowercase bearer headers (B1)", () => {
+    const out = redactForProvider(`authorization: bearer ${bearerBody}`, allOn);
+    expect(out).not.toContain(bearerBody);
+    expect(out).toContain("<redacted>");
+  });
+
+  it("masks a PEM block that was truncated before the END marker (B2)", () => {
+    const dash = "-".repeat(5);
+    const truncated = `${dash}BEGIN RSA PRIVATE KEY${dash}\n${pemBody}`;
+    const out = redactForProvider(truncated, allOn);
+    expect(out).not.toContain(pemBody);
+    expect(out).toContain("<redacted>");
+  });
 });

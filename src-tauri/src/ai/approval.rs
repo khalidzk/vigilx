@@ -120,6 +120,7 @@ impl ApprovalGate {
         level: ApprovalLevel,
         hosts: Vec<String>,
     ) -> Result<ApprovalTicket, VigilxError> {
+        self.evict_expired();
         if calls.is_empty() {
             return Err(VigilxError::coded(
                 CODE_AI_APPROVAL_INVALID,
@@ -314,6 +315,15 @@ impl ApprovalGate {
         };
         record.consumed[call_index] = true;
         Ok(permit)
+    }
+
+    /// 房管：丢弃过期记录，避免长会话里 sftp.write 正文无限堆积。
+    fn evict_expired(&self) {
+        let mut records = self
+            .records
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        records.retain(|record| record.created.elapsed() <= self.ttl);
     }
 
     fn push_record(
@@ -555,6 +565,33 @@ mod tests {
             .begin(call, ApprovalLevel::Change, vec!["web-1".into()])
             .unwrap_err();
         assert_eq!(error.code(), CODE_AI_APPROVAL_INVALID);
+    }
+
+    #[test]
+    fn authorize_rejects_expired_and_next_begin_evicts_it() {
+        let gate = ApprovalGate::new(Duration::from_secs(60));
+        let call = shell("uptime");
+        let ticket = gate
+            .begin(call.clone(), ApprovalLevel::Change, vec!["web-1".into()])
+            .unwrap();
+        gate.resolve(&ticket.id, true, false, None).unwrap();
+        {
+            let mut records = gate.records.lock().unwrap();
+            records
+                .iter_mut()
+                .find(|record| record.id == ticket.id)
+                .unwrap()
+                .created = Instant::now() - Duration::from_secs(120);
+        }
+        let error = gate.authorize(&call, Some(&ticket.id)).unwrap_err();
+        assert_eq!(error.code(), CODE_AI_APPROVAL_INVALID);
+        gate.begin(shell("uptime"), ApprovalLevel::Change, vec!["web-1".into()])
+            .unwrap();
+        let records = gate.records.lock().unwrap();
+        assert!(
+            records.iter().all(|record| record.id != ticket.id),
+            "expired record should have been evicted",
+        );
     }
 
     #[test]

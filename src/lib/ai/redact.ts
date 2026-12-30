@@ -18,7 +18,8 @@ export const DEFAULT_REDACTION_RULES: RedactionRules = {
 
 const REDACTED = "<redacted>";
 
-/** 与 Rust audit 共用的凭据前缀（保持两侧一致）。 */
+/** 凭据赋值：变量名包含敏感词即可（`AWS_SECRET_ACCESS_KEY=` 里 SECRET 不在 `=` 前一位，
+ * 单靠 `[prefix]word=` 匹配不到；误报方向安全——多脱敏优于漏）。 */
 const CREDENTIAL_ASSIGNMENTS = [
   /--password=\S+/gi,
   /--pw=\S+/gi,
@@ -26,24 +27,21 @@ const CREDENTIAL_ASSIGNMENTS = [
   /--secret=\S+/gi,
   /--token=\S+/gi,
   /--api-?key=\S+/gi,
-  /\bpassword=\S+/gi,
-  /\bSECRET=\S+/gi,
-  /\bTOKEN=\S+/gi,
-  /\bAPI_?KEY=\S+/gi,
-  /\bAUTH=\S+/gi,
+  /[A-Za-z0-9_]*(?:password|secret|token|api_?key|auth)[A-Za-z0-9_]*=\S+/gi,
 ];
 
 /** Bearer / Basic 头。 */
 const AUTH_HEADERS = [
-  /\bBearer\s+[A-Za-z0-9\-._~+/]+=*/g,
+  /\bbearer\s+[A-Za-z0-9\-._~+/]+=*/gi,
   /\bBasic\s+[A-Za-z0-9+/]+=*/gi,
 ];
 
 /** 带凭据的连接串：scheme://user:pass@host。 */
 const CONNECTION_STRINGS = /\b([a-z][a-z0-9+.-]*):\/\/([^\s:@/]*):([^\s@/]+)@/gi;
 
-/** PEM 私钥块。 */
-const PRIVATE_KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
+/** PEM 私钥块；无 END 标记（截断 / 粘贴半截）也脱敏到文本末尾，不 fail-open。 */
+const PRIVATE_KEY_BLOCK =
+  /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)/g;
 
 /** 私网地址（RFC 1918 + link-local + loopback 段，不掩码公网）。 */
 const PRIVATE_IPV4 =
