@@ -170,13 +170,16 @@ CI 跑的是同一套命令（`docs/ci-release.md`）；本地门禁 = CI 的最
 - **怎么拆**：实现者按任务领上下文（spec + 计划片段 + 相关文件清单），不共享彼此聊天；评审者只拿 diff + spec + 编码标准 + 测试报告。
 - **合并**：主代理按计划顺序整合，每合并一个任务跑一次对应门禁。
 - **并行上限**：同时不超过 3 个实现代理；共用工作树时按文件边界分工，避免冲突。
+- **等待类任务必须委派（2026-12-29 固化）**：CI 轮询、长时构建、远端验证等纯等待工作，主会话派**只读子代理**轮询并汇报，主会话继续推进不依赖该结果的工作（规划、收口、下一片）。子代理只报告不操作：修复、打标签、push、合并仍由主会话执行并经用户授权。实测（PR #41）：子代理盯 CI 的同时主会话完成 AI-002/003 收口，零阻塞。
+- **独立评审必须换上下文**：安全评审 / 代码评审由与实现者不同的子代理执行，只拿 diff + spec + ADR；评审员不得修改文件。
 
 ## 8. 提交与 PR
 
 - 只 commit 显式路径；多模块分开提交。
 - 提交信息：中文主题，格式 `<模块>: <做了什么>`（如 `ssh: 跳板链连接与 keepalive`），正文写动机与验证。
-- **PR 标题约定**：`[M<n>][PRD-XXX-000] 模块: 做了什么`（如 `[M1][PRD-TERM-002] terminal: 多会话与分屏`）。标题里的 PRD ID 会原样进入自动生成的 Release Notes（ADR-0003 §2.4）。
+- **PR 标题约定**：Conventional Commits，≤ 72 字符（`feat(terminal): 多会话分屏` / `fix(ci): …` / `docs: …`；类型 feat|fix|docs|ci|build|test|refactor|perf|chore|revert|style，scope 可选）。门禁 `check-pr-title.mjs`；标题决定 Release Notes 类目（ADR-0003 §2.4）。不再要求 `[M<n>][PRD-ID]` 前缀（PRD 在本地不进仓库，外部贡献者拿不到；里程碑用 GitHub Milestones）。
 - **PR 标签**（决定 Release Notes 类目，见 `.github/release.yml`）：`feature` / `bug` / `ai` / `rdp` / `sync` / `ci` / `docs`；不希望进 Notes 的打 `skip-release`。PR 同时挂 GitHub Milestone（M0 … M4）。
+- **PR 创建唯一入口**：`node scripts/dev/pr-create.mjs`（`gh pr create` 后立刻本地跑标题 / 追溯 / 敏感路径预检，失败即非 0）。直接用 `gh pr create` 等于绕过预检（lessons §15：PR #41 因此在 CI 上多跑一轮）。触及敏感路径（`.github/`、`**/ssh`、`src/lib/ipc`、capabilities）时必须先完成独立安全评审，再以 `--security-reviewed` 创建；评审结论写进 PR 正文。
 - **PRD 状态流转是 PR 的一部分**：实现某条目的 PR 把 `docs/specs/requirements.json` 中该条 `status` 改为 `implemented`，并填 `tests` / `code` / `evidence`（PR 号 / run 链接）；决定不做则改 `deferred` 并写 `deferredReason`。`check-prd-sync.mjs` 强制这些规则。
 - PR 默认草稿；描述含 spec / plan 链接、验证报告、残余风险。
 - PR 描述必须包含 PRD 追溯表；没有 requirement ID 或验证证据的 PR 不进入评审。
