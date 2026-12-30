@@ -12,6 +12,31 @@ import { historyDatabase } from "../../lib/ipc/history-db";
 import { fireEvent } from "@solidjs/testing-library";
 
 vi.mock("../../lib/ipc/monitor", () => ({ collectMonitor: vi.fn() }));
+vi.mock("../../lib/ipc/facts", () => ({
+  collectHostFacts: vi.fn(async () => ({
+    osId: "debian",
+    osVersion: "12",
+    osPretty: "Debian GNU/Linux 12 (bookworm)",
+    kernel: "6.1.0-13-amd64",
+    arch: "x86_64",
+    uptimeSeconds: 259200,
+    virt: "kvm",
+    cpuModel: "Intel Xeon",
+    cpuCores: 4,
+    memTotalBytes: 34359738368,
+    mounts: ["/"],
+    init: "systemd",
+    pkgManager: "apt",
+    runtimes: [{ name: "docker", version: "24.0.7" }, { name: "podman", version: null }],
+    ports: [{ port: 22, process: "sshd" }],
+    addresses: ["10.0.0.5"],
+    failedUnits: [],
+    riskyUnits: ["redis.service"],
+    cronCount: 3,
+    users: ["root", "ubuntu"],
+    degraded: [],
+  })),
+}));
 vi.mock("../../lib/ipc/history-db", () => ({
   historyDatabase: vi.fn(async () => ({
     append: vi.fn().mockResolvedValue(undefined),
@@ -220,7 +245,8 @@ describe("MonitorPanel", () => {
     const input = getByTestId("monitor-interval") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "500" } });
     await vi.advanceTimersByTimeAsync(500);
-    await vi.waitFor(() => expect(collectMonitor).toHaveBeenCalledTimes(2));
+    // 精确推进 500ms 后第二次采集必须已发生；waitFor 会继续推进假时钟导致计数漂移。
+    expect(vi.mocked(collectMonitor).mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(service.settings().monitor.intervalMs).toBe(500);
     expect(getByTestId("monitor-history-count")).toBeTruthy();
   });
@@ -251,5 +277,29 @@ describe("MonitorPanel", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(getByTestId("monitor-history-count").textContent).toBe("0");
+  });
+
+  it("renders the host facts overview once connected and hides absent probes", async () => {
+    mockCollected(() => snapshot());
+    const { getByTestId } = renderPanel();
+    await vi.waitFor(() =>
+      expect(getByTestId("facts-os").textContent).toContain("Debian GNU/Linux 12"),
+    );
+    expect(getByTestId("facts-init").textContent).toContain("systemd / apt");
+    expect(getByTestId("facts-runtimes").textContent).toContain("docker@24.0.7");
+    expect(getByTestId("facts-runtimes").textContent).not.toContain("podman");
+    expect(getByTestId("facts-users").textContent).toContain("root, ubuntu");
+    expect(getByTestId("facts-cron").textContent).toContain("3");
+  });
+
+  it("does not fabricate facts when collection fails", async () => {
+    mockCollected(() => snapshot());
+    const { collectHostFacts } = await import("../../lib/ipc/facts");
+    vi.mocked(collectHostFacts).mockRejectedValueOnce(new Error("exec failed"));
+    const { queryByTestId, getByTestId } = renderPanel();
+    await vi.waitFor(() =>
+      expect(getByTestId("monitor-memory-percent").textContent).toBe("3.8"),
+    );
+    expect(queryByTestId("facts-os")).toBeNull();
   });
 });

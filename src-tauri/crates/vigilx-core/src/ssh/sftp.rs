@@ -123,6 +123,40 @@ impl SftpClient {
             .map_err(|error| map_client_error(error, "sftp read_file failed"))
     }
 
+    /// 限额读取：不依赖 stat（size 可能缺失 / 为 0 / 动态增长），最多读 max_bytes+1
+    /// 字节判定截断；返回 (内容, 是否截断)。AI 工具 sftp.read 的安全边界。
+    pub async fn read_file_capped(
+        &self,
+        path: &str,
+        max_bytes: u64,
+    ) -> Result<(Vec<u8>, bool), VigilxError> {
+        use tokio::io::AsyncReadExt;
+        let file = self
+            .session
+            .open(path)
+            .await
+            .map_err(|error| map_client_error(error, "sftp open failed"))?;
+        let mut limited = file.take(max_bytes + 1);
+        let mut buffer = Vec::new();
+        limited.read_to_end(&mut buffer).await.map_err(|error| {
+            VigilxError::coded(
+                CODE_SFTP_OPERATION_FAILED,
+                format!("sftp capped read failed: {error}"),
+            )
+        })?;
+        limited.into_inner().close().await.map_err(|error| {
+            VigilxError::coded(
+                CODE_SFTP_OPERATION_FAILED,
+                format!("sftp close failed: {error}"),
+            )
+        })?;
+        let truncated = buffer.len() as u64 > max_bytes;
+        if truncated {
+            buffer.truncate(max_bytes as usize);
+        }
+        Ok((buffer, truncated))
+    }
+
     /// 整文件写入（覆盖远端同名文件）。
     pub async fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), VigilxError> {
         self.session

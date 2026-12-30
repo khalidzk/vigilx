@@ -1,7 +1,9 @@
+pub mod ai;
 pub mod audit;
 pub mod collect;
 pub mod credentials;
 pub mod diagnostics;
+pub mod facts;
 pub mod monitor;
 pub mod sftp;
 pub mod ssh;

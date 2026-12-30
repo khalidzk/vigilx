@@ -43,6 +43,26 @@ export interface Settings {
     hostPanelHidden: boolean;
     monitorPanelHidden: boolean;
   };
+  /** AI 上下文注入开关（SPEC-0006 §3.5）：屏幕 / 监控快照默认关闭，按需开启。 */
+  ai: {
+    context: {
+      screen: boolean;
+      snapshot: boolean;
+    };
+    approval: {
+      /** 用户追加只读命令白名单；危险核心固定且优先。 */
+      readOnlyAllowlist: string[];
+      /** 多机矩阵并发上限（ADR-0008）。 */
+      maxConcurrent: number;
+    };
+    /** 发送前脱敏规则（SPEC-0006 §3.5）：默认全开；关闭需显式确认。 */
+    redaction: {
+      credentials: boolean;
+      connectionStrings: boolean;
+      privateKeys: boolean;
+      internalHosts: boolean;
+    };
+  };
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -61,6 +81,11 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   connection: { autoReconnect: true, reconnectDelayMs: 2000, maxReconnectAttempts: 3 },
   workbench: { hostPanelHidden: false, monitorPanelHidden: false },
+  ai: {
+    context: { screen: false, snapshot: false },
+    approval: { readOnlyAllowlist: [], maxConcurrent: 5 },
+    redaction: { credentials: true, connectionStrings: true, privateKeys: true, internalHosts: true },
+  },
 };
 
 const LOCALES = new Set(["auto", "zh-CN", "en-US"]);
@@ -147,6 +172,45 @@ export function parseSettings(input: unknown): { settings: Settings; rejected: s
   if (workbench.hostPanelHidden !== undefined && typeof workbench.hostPanelHidden !== "boolean") rejected.push("workbench.hostPanelHidden");
   if (workbench.monitorPanelHidden !== undefined && typeof workbench.monitorPanelHidden !== "boolean") rejected.push("workbench.monitorPanelHidden");
 
+  const ai = isRecord(source.ai) ? source.ai : {};
+  const aiContext = isRecord(ai.context) ? ai.context : {};
+  const aiScreen = typeof aiContext.screen === "boolean" ? aiContext.screen : DEFAULT_SETTINGS.ai.context.screen;
+  if (aiContext.screen !== undefined && typeof aiContext.screen !== "boolean") rejected.push("ai.context.screen");
+  const aiSnapshot = typeof aiContext.snapshot === "boolean" ? aiContext.snapshot : DEFAULT_SETTINGS.ai.context.snapshot;
+  if (aiContext.snapshot !== undefined && typeof aiContext.snapshot !== "boolean") rejected.push("ai.context.snapshot");
+
+  const aiApproval = isRecord(ai.approval) ? ai.approval : {};
+  const maxConcurrent = Math.round(numberIn(aiApproval.maxConcurrent, DEFAULT_SETTINGS.ai.approval.maxConcurrent, 1, 16));
+  if (aiApproval.maxConcurrent !== undefined && maxConcurrent !== aiApproval.maxConcurrent) rejected.push("ai.approval.maxConcurrent");
+  const allowlistInvalidShape = aiApproval.readOnlyAllowlist !== undefined && !Array.isArray(aiApproval.readOnlyAllowlist);
+  const rawAllowlist = Array.isArray(aiApproval.readOnlyAllowlist) ? aiApproval.readOnlyAllowlist : [];
+  const readOnlyAllowlist: string[] = [];
+  let allowlistRejected = false;
+  for (const entry of rawAllowlist) {
+    if (typeof entry !== "string" || entry.trim() === "" || entry.length > 128 || readOnlyAllowlist.length >= 32) {
+      allowlistRejected = true;
+      continue;
+    }
+    const normalized = entry.trim();
+    if (!readOnlyAllowlist.includes(normalized)) readOnlyAllowlist.push(normalized);
+  }
+  if (allowlistInvalidShape || allowlistRejected) {
+    rejected.push("ai.approval.readOnlyAllowlist");
+  }
+  const aiRedaction = isRecord(ai.redaction) ? ai.redaction : {};
+  const redactionFlags = {
+    credentials: aiRedaction.credentials,
+    connectionStrings: aiRedaction.connectionStrings,
+    privateKeys: aiRedaction.privateKeys,
+    internalHosts: aiRedaction.internalHosts,
+  } as Record<string, unknown>;
+  const redaction = { ...DEFAULT_SETTINGS.ai.redaction };
+  for (const key of Object.keys(redaction) as (keyof typeof redaction)[]) {
+    const value = redactionFlags[key];
+    if (typeof value === "boolean") redaction[key] = value;
+    else if (value !== undefined) rejected.push(`ai.redaction.${key}`);
+  }
+
   return {
     settings: {
       locale,
@@ -158,6 +222,11 @@ export function parseSettings(input: unknown): { settings: Settings; rejected: s
       monitor: { intervalMs, processIntervalMs, diskIntervalMs, systemIntervalMs, maxConcurrentSessions },
       connection: { autoReconnect, reconnectDelayMs, maxReconnectAttempts },
       workbench: { hostPanelHidden, monitorPanelHidden },
+      ai: {
+        context: { screen: aiScreen, snapshot: aiSnapshot },
+        approval: { readOnlyAllowlist, maxConcurrent },
+        redaction,
+      },
     },
     rejected,
   };

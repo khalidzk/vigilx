@@ -52,6 +52,30 @@ CREATE TABLE IF NOT EXISTS monitor_history (
 CREATE INDEX IF NOT EXISTS idx_monitor_history_session_time ON monitor_history(session_id, received_at_ms);
 ";
 
+const MIGRATION_V4_AI_PROVIDERS: &str = "
+CREATE TABLE IF NOT EXISTS ai_providers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    protocol TEXT NOT NULL,
+    base_url TEXT NOT NULL,
+    model TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+";
+
+const MIGRATION_V5_AI_SKILLS: &str = "
+CREATE TABLE IF NOT EXISTS ai_skills (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL DEFAULT '',
+    prompt TEXT NOT NULL,
+    tool_allowlist TEXT NOT NULL DEFAULT '[]',
+    enabled INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+";
+
 /// 数据库连接串（tauri-plugin-sql 相对 app config dir）。
 pub const DATABASE_URL: &str = "sqlite:vigilx.db";
 
@@ -73,6 +97,18 @@ pub fn migrations() -> Vec<Migration> {
             version: 3,
             description: "init_monitor_history",
             sql: MIGRATION_V3_MONITOR_HISTORY,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 4,
+            description: "init_ai_providers",
+            sql: MIGRATION_V4_AI_PROVIDERS,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 5,
+            description: "init_ai_skills",
+            sql: MIGRATION_V5_AI_SKILLS,
             kind: MigrationKind::Up,
         },
     ]

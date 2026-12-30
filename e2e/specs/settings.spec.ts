@@ -1,4 +1,4 @@
-import { browser, $ } from "@wdio/globals";
+import { browser, $, $$ } from "@wdio/globals";
 import type {} from "@wdio/tauri-service";
 import assert from "node:assert/strict";
 
@@ -107,6 +107,40 @@ describe("settings dialog browser path", () => {
     await browser.waitUntil(() => exists('[data-testid="settings-host-panel"]'));
     await $('[data-testid="settings-host-panel"]').click();
     await browser.waitUntil(() => exists(".app-shell.host-panel-hidden"));
+  });
+
+  it("adds an AI provider with BYOK: test connection, save, masked key", async () => {
+    await openSettings();
+    await $('[data-testid="settings-nav-core.ai"]').click();
+    await browser.waitUntil(() => exists('[data-testid="ai-add"]'));
+
+    const test = await browser.tauri.mock("ai_test_connection");
+    await test.mockResolvedValue(["gpt-4o", "gpt-4o-mini"]);
+    const credentialSet = await browser.tauri.mock("credential_set");
+    await credentialSet.mockResolvedValue(undefined);
+
+    await $('[data-testid="ai-add"]').click();
+    await browser.waitUntil(() => exists('[data-testid="ai-name"]'));
+    await $('[data-testid="ai-name"]').setValue("e2e-provider");
+    await $('[data-testid="ai-base-url"]').setValue("https://api.example.com/v1");
+    await $('[data-testid="ai-model"]').setValue("gpt-4o");
+    await $('[data-testid="ai-api-key"]').setValue("dev-only-placeholder");
+    await $('[data-testid="ai-test"]').click();
+    await browser.waitUntil(
+      async () => (await $('[data-testid="ai-test-result"]').getAttribute("data-ok")) === "true",
+    );
+    await test.update();
+    assert.equal(test.mock.calls.length, 1);
+
+    await $('[data-testid="ai-save"]').click();
+    await credentialSet.update();
+    assert.equal(credentialSet.mock.calls.length, 1);
+    // 密钥进 keyring（ai: 前缀），列表只显示掩码。
+    const [setArgs] = credentialSet.mock.calls[0] as [{ key: string }];
+    assert.ok(setArgs.key.startsWith("ai:"));
+    await browser.waitUntil(async () => (await $$('[data-testid^="ai-provider-key-"]')).length === 1);
+    const masked = await $('[data-testid^="ai-provider-key-"]').getText();
+    assert.equal(masked, "••••");
   });
 
   it("toggles the diagnostics log through ipc", async () => {

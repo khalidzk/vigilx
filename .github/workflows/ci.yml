@@ -210,6 +210,7 @@ jobs:
       contents: read
     env:
       VIGILX_MONITOR_FIXTURES: ${{ github.workspace }}/.tmp/monitor
+      VIGILX_FACTS_FIXTURES: ${{ github.workspace }}/.tmp/facts
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -227,21 +228,30 @@ jobs:
       - name: Collect from container matrix（含缺工具降级场景）
         run: |
           mkdir -p "$VIGILX_MONITOR_FIXTURES"
+          mkdir -p "$VIGILX_FACTS_FIXTURES"
           for image in ubuntu:24.04 debian:12 alpine:3.20 busybox:1.36 quay.io/centos/centos:stream9; do
             name="$(echo "$image" | tr ':/' '--')"
             echo "== $image -> $name.txt"
             docker run --rm -v "$PWD/src-tauri/resources/monitor:/monitor:ro" "$image" sh /monitor/collect.sh > "$VIGILX_MONITOR_FIXTURES/$name.txt"
             head -n 5 "$VIGILX_MONITOR_FIXTURES/$name.txt"
+            docker run --rm -v "$PWD/src-tauri/resources/facts:/facts:ro" "$image" sh /facts/collect.sh > "$VIGILX_FACTS_FIXTURES/$name.txt"
+            head -n 5 "$VIGILX_FACTS_FIXTURES/$name.txt"
           done
       - name: Parse live fixtures with Rust parser
         working-directory: src-tauri
-        run: cargo test --workspace --all-features monitor_fixtures -- --nocapture
+        run: |
+          cargo test --workspace --all-features monitor_fixtures -- --nocapture
+          cargo test --workspace --all-features facts_fixtures -- --nocapture
+      - name: Facts ports extraction regression（ss 签名定位 / netstat 末字段）
+        run: node scripts/ci/check-facts-ports.mjs
       - name: Upload live fixtures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: monitor-live-fixtures
-          path: .tmp/monitor/
+          path: |
+            .tmp/monitor/
+            .tmp/facts/
           retention-days: 7
           if-no-files-found: ignore
 

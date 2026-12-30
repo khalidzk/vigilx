@@ -352,9 +352,11 @@ pub async fn close_session(
     app: AppHandle,
     sessions: State<'_, SshSessions>,
     diagnostics: State<'_, std::sync::Arc<crate::diagnostics::Diagnostics>>,
+    facts_cache: State<'_, crate::commands::facts::FactsCache>,
     session_id: String,
 ) -> Result<bool, VigilxError> {
     let removed = sessions.registry.remove_session(&session_id).await;
+    facts_cache.remove(&session_id).await;
     if removed {
         let _ = diagnostics.log("INFO", "session", &format!("close session={session_id}"));
         crate::audit::record(

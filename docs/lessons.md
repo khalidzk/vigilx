@@ -141,3 +141,9 @@ pre-push 的 stdin 是 ref 更新记录，不是传给测试工具的输入；�
 多个业务库各自 `Database.load` 且无并发参数时，启动期 settings 读与主机写会在默认 journal 模式下争锁，触发 `SQLITE_BUSY (code 5)`。原生 E2E 在 CI 慢盘时序下必现，本机快盘靠侥幸通过——这不是 flaky，是缺并发配置的根因缺陷。规则：所有 SQLite 访问走共享连接池，加载后统一 `PRAGMA journal_mode=WAL`（读写不互锁）+ `PRAGMA busy_timeout=5000`（写锁等待而非立即报错）。
 证据：PR #38 windows-native 两次失败，日志 `failed error returned from database: (code: 5) database is locked`（host-save 后 host-item 不出现）；修复 = `src/lib/ipc/sqlite.ts` 共享 `vigilxDatabase()` + WAL/busy_timeout，hosts/settings/history 三库统一接入；原生 E2E 连跑 3 次稳定通过。
 执行点：`src/lib/ipc/sqlite.ts`（唯一 SQLite 加载入口）+ `sqlite.test.ts`（共享/WAL/busy_timeout/失败重试）；新增业务库必须复用 `vigilxDatabase()`，不得再各自 `Database.load`。Seen 1× (2026-12-29)。
+
+## 23. 进程内测试服务端不得 panic：客户端断言才是判定依据
+
+AI adapter 单测用 `TcpListener` 起一次性 HTTP 服务端，服务端任务里 `accept/read/write_all().unwrap()` 在高并发（120 个 tokio 测试并行 + pre-commit 同时跑前端/构建）下会因对端先关连接（客户端超时 / RST）而 panic，把一次本应断言"客户端拿到 401 → ai.auth_failed"的测试变成服务端任务 panic——单跑必过、全量偶发。规则：测试服务端的 I/O 失败一律降级（返回空 / 忽略），不要 `unwrap`；判定只看客户端侧断言。
+证据：S6 提交 pre-commit `cargo test` 偶发 `ai::provider::tests::unauthorized_maps_to_auth_failed_without_leaking_key` FAILED（119 passed / 1 failed），单跑与连跑 4× 全绿；修复 = `serve_once` 的 accept/read/write 全部不 panic。
+执行点：`src-tauri/src/ai/provider.rs` 的 `serve_once`；新增进程内测试服务端沿用此约定。Seen 1× (2026-12-29)。

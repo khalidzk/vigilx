@@ -58,5 +58,8 @@ export function describeError(
     if (hasMessage(key)) return t(key, paramsOf(error));
     return messageOf(error);
   }
-  return messageOf(error);
+  // 服务层可能抛裸 i18n 键（如 ai.error.apiKeyRequired / credential.missing）：先查键再回退原文。
+  const message = messageOf(error);
+  if (hasMessage(message as MessageKey)) return t(message as MessageKey);
+  return message;
 }

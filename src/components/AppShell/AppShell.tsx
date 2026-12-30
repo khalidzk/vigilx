@@ -21,6 +21,9 @@ import { useGlobalShortcuts } from "../../lib/shortcuts/use-global-shortcuts";
 import { useSettingsService } from "../../lib/settings/provider";
 
 const MultipaneHost = lazy(() => import("../Terminal/MultipaneHost"));
+const ChatPanel = lazy(() => import("../Ai/ChatPanel"));
+
+type WorkbenchView = "terminal" | "files" | "transfer" | "ai";
 
 interface AppShellProps {
   activeTheme: "light" | "dark";
@@ -50,7 +53,7 @@ const AppShell: Component<AppShellProps> = (props) => {
   const [dialogGroupId, setDialogGroupId] = createSignal<string | null>(null);
   const [savingHost, setSavingHost] = createSignal(false);
   const [importing, setImporting] = createSignal(false);
-  const [view, setView] = createSignal<"terminal" | "files" | "transfer">("terminal");
+  const [view, setView] = createSignal<WorkbenchView>("terminal");
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   createEffect(
     () => settingsService.settings().workbench,
@@ -362,7 +365,13 @@ const AppShell: Component<AppShellProps> = (props) => {
           <Show
             when={view() === "terminal"}
             fallback={
-              <Show when={view() === "files"} fallback={<TransferCenter />}>
+              <Show when={view() === "files"} fallback={
+                <Show when={view() === "ai"} fallback={<TransferCenter />}>
+                  <Loading fallback={<section class="terminal-placeholder">...</section>}>
+                    <ChatPanel sessionId={sessionId()} hostname={selectedHostname()} />
+                  </Loading>
+                </Show>
+              }>
                 <FilesPane sessionId={sessionId()} />
               </Show>
             }
